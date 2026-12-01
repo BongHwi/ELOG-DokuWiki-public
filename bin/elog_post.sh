@@ -17,7 +17,7 @@ load_config() {
   fi
   if [[ -n "$perm" ]]; then
     # last 2 digits are group/other
-    go="${perm#?}"
+    local go="${perm#?}"
     if [[ "$go" != "00" ]]; then
       echo "warning: config file permissions are ${perm}; recommend chmod 600 ${f}" >&2
     fi
@@ -70,6 +70,14 @@ fi
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --config|--ns|--type|--category|--author|--tags|--subject|--body|--body-file|--image)
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        echo "error: $1 requires a value" >&2
+        exit 2
+      fi
+      ;;
+  esac
+  case "$1" in
     --config) shift 2;; # handled above
     --ns) ns="${2:-}"; shift 2;;
     --type) type="${2:-}"; shift 2;;
@@ -99,15 +107,25 @@ if [[ -z "$body" && -z "$body_file" ]]; then
   exit 2
 fi
 
+if [[ -n "$body_file" && ! -f "$body_file" ]]; then
+  elog_die "body file not found: $body_file"
+fi
+for img in "${images[@]+"${images[@]}"}"; do
+  [[ -f "$img" && -r "$img" ]] || elog_die "image not found or unreadable: $img"
+done
+
 elog_require_env
 
 tmpdir="$(mktemp -d)"
 cleanup() { rm -rf "$tmpdir"; [[ "${__elog_auto_cookiejar:-}" == "1" ]] && rm -f "${ELOG_COOKIEJAR:-}" || true; }
 trap cleanup EXIT
 
+if [[ "${ELOG_AUTH:-basic}" == "cookie" ]]; then
+  elog_login_cookie
+fi
+
 content_file="${tmpdir}/content.txt"
 if [[ -n "$body_file" ]]; then
-  [[ -f "$body_file" ]] || elog_die "body file not found: $body_file"
   cp "$body_file" "${tmpdir}/body.txt"
 else
   printf '%s\n' "$body" > "${tmpdir}/body.txt"
@@ -139,33 +157,23 @@ fi
   printf '\n'
 } >"$content_file"
 
-# Compute next numeric page id under namespace.
-max=0
-ids="$(elog_xmlrpc_pagelist_ids "$ns")"
-while IFS= read -r id; do
-  [[ -n "$id" ]] || continue
-  # id is like NS:123 or ns:sub:123. We only care about last component.
-  last="${id##*:}"
-  if [[ "$last" =~ ^[0-9]+$ ]]; then
-    n="$last"
-    if (( n > max )); then max="$n"; fi
-  fi
-done <<<"$ids"
-
-next=$((max + 1))
-pageid="${ns}:${next}"
-
-elog_xmlrpc_put_page "$pageid" "$content_file" "xmlrpc client post"
+# Allocate the number and save under the same server-side logbook lock used by
+# the web form. The server returns the assigned ID.
+pageid="$(elog_xmlrpc_create_entry "$ns" "$content_file" "xmlrpc client post")"
+next="${pageid##*:}"
+ns="${pageid%:*}"
 
 epoch="$(date +%s)"
 i=0
 for img in "${images[@]+"${images[@]}"}"; do
-  [[ -f "$img" ]] || elog_die "image not found: $img"
   i=$((i + 1))
   base="$(basename "$img")"
+  base="${base//:/_}"
   fname="${next}_${epoch}_${i}_${base}"
   mediaid="${ns}:${fname}"
-  elog_xmlrpc_put_attachment "$mediaid" "$img" 1
+  if ! elog_xmlrpc_put_attachment "$mediaid" "$img" 0; then
+    elog_die "page ${pageid} was created, but attachment upload failed: ${img}"
+  fi
 done
 
 echo "Created: ${pageid}"

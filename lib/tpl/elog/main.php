@@ -14,14 +14,23 @@ include_once(dirname(__FILE__).'/elog_functions.php');
 elog_handle_actions();
 elog_handle_logbook_admin();
 elog_handle_delete_page();
-// Output debug info immediately after handlers (Removed)
 
-header('X-UA-Compatible: IE=edge,chrome=1');
-
-$hasSidebar = page_findnearest($conf['sidebar']);
-$showSidebar = $hasSidebar && ($ACT == 'show');
 $isHomePage = ($ID == $conf['start'] && $ACT == 'show');
 $isLogEntry = elog_is_log_entry($ID);
+
+// Keep the deletion digest and displayed current page in the same serialized view.
+$delete_view_lock = false;
+$delete_view_digest = '';
+if (!empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && empty($DATE_AT) && !empty($INFO['exists'])) {
+    $delete_view_lock = @fopen($conf['lockdir'] . '/elog-edit-' . hash('sha256', $ID) . '.lock', 'c');
+    if ($delete_view_lock !== false && flock($delete_view_lock, LOCK_SH)) {
+        clearstatcache();
+        if (page_exists($ID)) $delete_view_digest = hash('sha256', rawWiki($ID));
+    } else {
+        if ($delete_view_lock !== false) fclose($delete_view_lock);
+        $delete_view_lock = false;
+    }
+}
 
 ?><!DOCTYPE html>
 <html lang="<?php echo $conf['lang'] ?>" dir="<?php echo $lang['direction'] ?>">
@@ -29,10 +38,10 @@ $isLogEntry = elog_is_log_entry($ID);
     <meta charset="utf-8" />
     <?php $fixedWidth = isset($_COOKIE['elog_fixed_width']) && $_COOKIE['elog_fixed_width'] === '1'; ?>
     <meta name="viewport" content="<?php echo $fixedWidth ? 'width=1240' : 'width=device-width, initial-scale=1'; ?>">
-    <title><?php tpl_pagetitle() ?> [<?php echo strip_tags($conf['title']) ?>]</title>
+    <title><?php tpl_pagetitle() ?> [<?php echo hsc($conf['title']) ?>]</title>
     
     <!-- Bootstrap 5 CSS -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+    <link href="<?php echo hsc(elog_frontend_asset_url('bootstrap-5.3.3/css/bootstrap.min.css', 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css')); ?>" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
     
     <?php tpl_metaheaders() ?>
     <?php echo tpl_favicon(array('favicon', 'mobile')) ?>
@@ -72,7 +81,7 @@ $isLogEntry = elog_is_log_entry($ID);
 
         foreach ($toLoad as $family) {
             echo '<link href="https://fonts.googleapis.com/css2?family=' .
-                str_replace(' ', '+', $family) .
+                urlencode($family) .
                 ':wght@300;400;500;700&display=swap" rel="stylesheet">';
         }
     ?>
@@ -97,7 +106,6 @@ $isLogEntry = elog_is_log_entry($ID);
         .nav-tabs .nav-link.active { background-color: #486090; color: white !important; border-color: #486090 #486090 #486090; }
         .nav-tabs .nav-link:hover { border-color: #cccccc; }
         .elog-logo { font-size: 24px; font-weight: bold; color: #0000AA; text-decoration: none; }
-        .elog-logo:hover { text-decoration: underline; }
         .elog-logo:hover { text-decoration: underline; }
         .main-shell {
             max-width: 1240px;
@@ -146,6 +154,7 @@ $isLogEntry = elog_is_log_entry($ID);
 
 <body>
     <?php tpl_includeFile('header.html') ?>
+    <?php html_msgarea() ?>
 
 	    <div class="container-fluid p-0">
 	        <!-- Top Header Row (Home, Index, User) -->
@@ -153,7 +162,7 @@ $isLogEntry = elog_is_log_entry($ID);
             <div class="d-flex justify-content-between align-items-center">
                 <ul class="nav nav-tabs border-0 small">
                     <li class="nav-item">
-                        <a class="nav-link py-1 <?php echo ($ID == 'start') ? 'active' : ''; ?>" href="<?php echo wl() ?>">Home</a>
+                        <a class="nav-link py-1 <?php echo ($ID == $conf['start']) ? 'active' : ''; ?>" href="<?php echo wl() ?>">Home</a>
                     </li>
                     <?php if(!empty($INFO['userinfo'])): ?>
                     <li class="nav-item">
@@ -188,8 +197,8 @@ $isLogEntry = elog_is_log_entry($ID);
 <?php 
                     $logbooks = elog_get_logbooks();
                     foreach($logbooks as $lb) {
-                        $active = (stripos($ID, $lb) !== false) ? 'active' : '';
-                        echo '<a class="btn btn-sm btn-outline-primary py-0 px-2 me-1 '.$active.'" href="'.wl($lb.':start').'">'.strtoupper($lb).'</a>';
+                        $active = (explode(':', $ID)[0] === $lb) ? 'active' : '';
+                        echo '<a class="btn btn-sm btn-outline-primary py-0 px-2 me-1 '.$active.'" href="'.wl($lb.':'.$conf['start']).'">'.hsc(strtoupper($lb)).'</a>';
                     }
                 ?>
              </div>
@@ -199,30 +208,31 @@ $isLogEntry = elog_is_log_entry($ID);
 	        <div class="bg-light border-bottom py-1 px-3 d-flex justify-content-between align-items-center">
 	             <div>
 	                <!-- Navigation Buttons (Restricted to Logbook Start Page) -->
-	                <?php if(!$isHelpNs && elog_is_logbook_root() && !empty($INFO['userinfo']) && auth_quickaclcheck($ID) >= AUTH_CREATE): ?>
+	                <?php if(!$isHelpNs && elog_is_logbook_root() && auth_quickaclcheck($ID) >= AUTH_READ && elog_can_post(getNS($ID))): ?>
 	                    <a href="<?php echo wl($ID, 'do=newlog') ?>" class="btn btn-sm btn-primary me-1 py-0">New Log</a>
 	                <?php endif; ?>
 	                <?php if(!$isHelpNs && elog_is_logbook_root() && auth_quickaclcheck($ID) >= AUTH_READ): ?>
-	                    <a href="<?php echo wl($ID, 'do=search') ?>" class="btn btn-sm btn-outline-secondary me-1 py-0">Find</a>
+	                    <a href="<?php echo wl($ID, ['do' => 'search', 'q' => '@' . getNS($ID)]) ?>" class="btn btn-sm btn-outline-secondary me-1 py-0">Find</a>
 	                    <a href="<?php echo wl($ID, 'do=photos') ?>" class="btn btn-sm btn-outline-secondary me-1 py-0">Photos</a>
                     <a href="<?php echo wl($ID, 'do=rootplots') ?>" class="btn btn-sm btn-outline-secondary me-1 py-0">ROOT Plots</a>
 	                <?php endif; ?>
 
+                <?php if ($ACT === 'show' && !empty($INFO['exists']) && auth_quickaclcheck($ID) >= AUTH_READ && !plugin_isdisabled('dw2pdf')): ?>
+                    <?php if ($isLogEntry): ?>
+                        <a href="<?php echo wl($ID, ['do' => 'export_pdf', 'rev' => $REV]) ?>" class="btn btn-sm btn-outline-secondary me-1 py-0">Entry PDF</a>
+                    <?php elseif (elog_is_logbook_root()): ?>
+                        <a href="<?php echo wl($ID, ['do' => 'export_pdfns', 'book_ns' => getNS($ID), 'book_title' => getNS($ID), 'book_skipforbiddenpages' => 1]) ?>" class="btn btn-sm btn-outline-secondary me-1 py-0">Logbook PDF</a>
+                    <?php endif; ?>
+                <?php endif; ?>
+
                 <!-- Logbook Manager (Admin & Home only) -->
                 <?php if($ID == $conf['start'] && $INFO['isadmin']): ?>
-                    <button class="btn btn-success btn-sm py-0 me-2" onclick="createNewLogbook()">New Logbook</button>
-                    <script>
-                    function createNewLogbook() {
-                        var name = prompt("Enter new logbook name (e.g. 2024-Run3):");
-                        if (name) {
-                            // Basic URL construction to avoid complex escaping issues with '__NAME__' in wl()
-                            // We redirect to the root with ID
-                            var base = "<?php echo wl() ?>";
-                            var sep = base.indexOf('?') === -1 ? '?' : '&';
-                            window.location.href = base + sep + "id=" + encodeURIComponent(name.trim()) + ":<?php echo $conf['start'] ?>&do=edit&new_logbook=1";
-                        }
-                    }
-                    </script>
+                    <form method="post" action="<?php echo wl($ID) ?>" class="d-inline-flex align-items-center gap-1">
+                        <input type="hidden" name="do" value="add_logbook">
+                        <input type="hidden" name="sectok" value="<?php echo getSecurityToken() ?>">
+                        <input type="text" name="new_logbook_name" aria-label="New logbook name" placeholder="Logbook name" required class="form-control form-control-sm">
+                        <button class="btn btn-success btn-sm text-nowrap" type="submit">New Logbook</button>
+                    </form>
                 <?php endif; ?>
                 
                 <?php if(empty($INFO['userinfo'])): ?>
@@ -235,14 +245,19 @@ $isLogEntry = elog_is_log_entry($ID);
                     <a href="<?php echo wl($ID, 'do=edit') ?>" class="btn btn-sm btn-outline-secondary me-1 py-0">Edit</a>
                 <?php endif; ?>
 
-                <?php if(elog_is_log_entry($ID) && !empty($INFO['userinfo']) && auth_quickaclcheck(getNS($ID).':*') >= AUTH_CREATE): ?>
+                <?php if($isLogEntry && !empty($INFO['exists']) && auth_quickaclcheck($ID) >= AUTH_READ && elog_can_post(getNS($ID))): ?>
                     <a href="<?php echo wl($ID, 'do=reply') ?>" class="btn btn-sm btn-outline-primary me-1 py-0">Reply</a>
-                    <a href="<?php echo wl($ID, 'do=attach') ?>" class="btn btn-sm btn-outline-primary me-1 py-0">Add Attachment</a>
+                    <?php if (elog_can_upload(getNS($ID))): ?><a href="<?php echo wl($ID, 'do=attach') ?>" class="btn btn-sm btn-outline-primary me-1 py-0">Add Attachment</a><?php endif; ?>
                 <?php endif; ?>
 
                 <?php if($INFO['isadmin']): ?>
-                    <?php if($ACT == 'show' || $ACT == 'preview'): ?>
-                         <a href="<?php echo wl($ID, 'do=delete_page&sectok='.getSecurityToken()) ?>" class="btn btn-sm btn-outline-danger me-1 py-0" onclick="return confirm('Permanently delete this page?');">Delete</a>
+                    <?php if($delete_view_digest !== ''): ?>
+                         <form method="post" action="<?php echo wl($ID) ?>" class="d-inline" onsubmit="return confirm('Delete this page?');">
+                             <input type="hidden" name="do" value="delete_page">
+                             <input type="hidden" name="source_digest" value="<?php echo hsc($delete_view_digest) ?>">
+                             <input type="hidden" name="sectok" value="<?php echo getSecurityToken() ?>">
+                             <button type="submit" class="btn btn-sm btn-outline-danger me-1 py-0">Delete</button>
+                         </form>
                     <?php endif; ?>
                     <a href="<?php echo wl($ID, 'do=admin') ?>" class="btn btn-sm btn-outline-secondary me-1 py-0">Configure</a>
                 <?php endif; ?>
@@ -274,15 +289,10 @@ $isLogEntry = elog_is_log_entry($ID);
                      <?php tpl_flush() ?>
                      <?php tpl_includeFile('pageheader.html') ?>
                      
-                     <?php 
-                     /* Load elog helper functions - already loaded at top, but ensure safely included if needed elsewhere (include_once handles it) */
-                     // include_once(dirname(__FILE__).'/elog_functions.php'); 
-                     ?>
-
                      <div class="page-content shadow-sm p-3 <?php echo $isHomePage ? 'page-content-home' : ($isLogEntry ? 'page-content-entry' : ''); ?>"> <!-- Added padding inside content box -->
 
                          <?php 
-                            if ($ACT == 'newlog_form' || defined('ELOG_NEWLOG_MODE')) {
+                            if ($ACT == 'newlog_form') {
                                 $ns = getNS($ID);
                                 $meta = elog_get_existing_metadata($ns);
                                 elog_render_log_form($ns, $meta['categories'], $meta['tags'], 'new');
@@ -306,7 +316,7 @@ $isLogEntry = elog_is_log_entry($ID);
                                     'content' => ''
                                 ];
                                 elog_render_log_form($ns, $meta['categories'], $meta['tags'], 'new', $reply_data);
-                            } elseif (in_array(($_REQUEST['do'] ?? ''), ['photos', 'rootplots'], true) && auth_quickaclcheck(getNS($ID) . ':*') < AUTH_READ) {
+                            } elseif (in_array(($_REQUEST['do'] ?? ''), ['photos', 'rootplots'], true) && (!elog_is_logbook_root() || auth_quickaclcheck($ID) < AUTH_READ)) {
                                 // The galleries read the media directory directly, so check read access here.
                                 echo '<div class="alert alert-warning">You do not have permission to view this logbook.</div>';
                             } elseif ($ACT == 'photos' || ($_REQUEST['do'] ?? '') == 'photos') {
@@ -329,20 +339,13 @@ $isLogEntry = elog_is_log_entry($ID);
                                      $title = p_get_metadata($lb_start, 'title');
                                      if (empty($title)) $title = strtoupper($lb);
                                      $color = $colors[$idx % count($colors)];
-                                     $initial = strtoupper(substr($lb, 0, 1));
+                                     $initial = hsc(utf8_strtoupper(utf8_substr($lb, 0, 1)));
 
-                                     // Count entries in this logbook
-                                     $lb_dir = DOKU_INC . 'data/pages/' . utf8_encodeFN(str_replace(':', '/', $lb));
-                                     $entry_count = 0;
-                                     if (is_dir($lb_dir)) {
-                                         $files = glob($lb_dir . '/*.txt');
-                                         // Exclude 'start.txt'
-                                         $entry_count = count(array_filter($files, function($f) { return basename($f) !== 'start.txt'; }));
-                                     }
+                                     $entry_count = count(elog_entry_ids($lb));
 
                                      echo '<div class="col-sm-6 col-md-4 col-lg-3">';
                                      echo '<div class="card h-100 border-0 shadow-sm" style="transition: transform 0.15s, box-shadow 0.15s; cursor: pointer;" onmouseover="this.style.transform=\'translateY(-3px)\';this.style.boxShadow=\'0 6px 20px rgba(0,0,0,0.12)\'" onmouseout="this.style.transform=\'none\';this.style.boxShadow=\'\'">';
-                                     echo '<a href="'.wl($lb.':start').'" class="text-decoration-none">';
+                                     echo '<a href="'.wl($lb.':'.$conf['start']).'" class="text-decoration-none">';
                                      echo '<div class="card-body d-flex align-items-center p-3">';
                                      echo '<div class="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0 me-3" style="width: 44px; height: 44px; background-color: '.$color.'; color: white; font-weight: 700; font-size: 1.1rem;">'.$initial.'</div>';
                                      echo '<div class="min-width-0">';
@@ -358,18 +361,6 @@ $isLogEntry = elog_is_log_entry($ID);
                                      echo '</div>';
                                      echo '</div>';
                                      echo '</a>';
-
-                                     if ($INFO['isadmin']) {
-                                         echo '<div class="card-footer bg-transparent border-top-0 pt-0 pb-2 px-3 text-end">';
-                                         echo '<form action="'.wl($ID).'" method="post" class="d-inline" onsubmit="return confirm(\'Permanently delete logbook: '.hsc($lb).'?\');">';
-                                         echo '<input type="hidden" name="do" value="delete_logbook" />';
-                                         echo '<input type="hidden" name="logbook_name" value="'.hsc($lb).'" />';
-                                         echo '<input type="hidden" name="sectok" value="'.getSecurityToken().'" />';
-                                         echo '<button type="submit" class="btn btn-sm text-danger border-0 p-0" style="font-size: 0.75rem; opacity: 0.6;" title="Delete Logbook" onmouseover="this.style.opacity=\'1\'" onmouseout="this.style.opacity=\'0.6\'">Delete</button>';
-                                         echo '</form>';
-                                         echo '</div>';
-                                     }
-
                                      echo '</div>';
                                      echo '</div>';
                                      $idx++;
@@ -398,32 +389,24 @@ $isLogEntry = elog_is_log_entry($ID);
 	                                </script>';
 
 	                                // Only show ELOG metadata/thread UI on actual log entry pages (not Profile/Admin/etc).
-	                                $isEntryView = elog_is_log_entry($ID) && ($ACT == 'show' || $ACT == 'preview');
+	                                $isEntryView = $isLogEntry && !empty($INFO['exists']) && $ACT === 'show' && empty($REV) && empty($DATE_AT) && auth_quickaclcheck($ID) >= AUTH_READ;
 	                                if ($isEntryView) {
 	                                    elog_render_view_metadata();
 	                                    elog_render_thread_context($ID);
 	                                }
 
-	                                // Buffer content to strip headers
-	                                ob_start();
-	                                tpl_content(false); 
-	                                $content = ob_get_clean();
-		                                if ($isEntryView) {
-		                                    // Strip Type/Category/Tags/ReplyTo/Subject lines if they appear at the start.
-		                                    $patterns = [
-		                                        '/^\s*Type:.*?$/m',
-		                                        '/^\s*Category:.*?$/m',
-		                                        '/^\s*Tags:.*?$/m',
-		                                        '/^\s*ReplyTo:.*?$/m',
-		                                        '/^\s*RootPlots:.*?$/m',
-		                                        '/^\s*Subject:.*?$/m'
-		                                    ];
-		                                    $content = preg_replace($patterns, '', $content, 1); // Remove only the first occurrence (header)
-		                                }
-	                                
-	                                echo $content;
-	                                
-		                                // Render Attached Images and ROOT plots (log entries only)
+	                                if ($isEntryView) {
+                                    // DokuWiki renders the contiguous header block as its first paragraph.
+                                    // Suppress only that paragraph when all its lines are ELOG fields.
+                                    ob_start();
+                                    tpl_content(false);
+                                    $content = ob_get_clean();
+                                    echo preg_replace('~\A(\s*)<p>\s*\n(?:[ \t]*(?:Type|Category|Tags|Author|ReplyTo|RootPlots|Subject):[^\n]*\n)+\s*</p>~i', '$1', $content, 1);
+                                } else {
+                                    tpl_content(false);
+                                }
+
+                                                                // Render Attached Images and ROOT plots (log entries only)
 		                                if ($isEntryView) {
 		                                    elog_render_attachments($ID);
 		                                    elog_render_root_plots($ID);
@@ -440,7 +423,6 @@ $isLogEntry = elog_is_log_entry($ID);
         <footer class="mt-5 py-3 text-center text-muted border-top">
             <div class="mb-2">
                 <?php
-                    $target = (!empty($conf['target____extern'])) ? 'target="'.$conf['target____extern'].'"' : '';
                     tpl_license('button', true, false, false); // license button, no wrapper
                 ?>
             </div>

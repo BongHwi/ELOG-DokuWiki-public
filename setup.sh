@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+cd "$(dirname "$0")"
 
 echo "============================================"
 echo "  ELOG-DokuWiki Setup"
@@ -16,13 +17,13 @@ fi
 # --- Helper: run a PHP command (inside container or locally) ---
 run_php() {
   if [ "$IN_DOCKER" = true ]; then
-    php -r "$1"
-  elif docker compose ps --status running 2>/dev/null | grep -q "$CONTAINER_NAME"; then
-    docker compose exec -T dokuwiki php -r "$1"
-  elif command -v php &>/dev/null; then
-    php -r "$1"
+    if [ "$(id -u)" = 0 ]; then
+      runuser -u www-data -- php -r "$@"
+    else
+      php -r "$@"
+    fi
   else
-    return 1
+    docker compose exec -T --user www-data dokuwiki php -r "$@"
   fi
 }
 
@@ -57,27 +58,34 @@ echo ""
 # --- Step 2: Create admin account ---
 echo "Step 2: Admin account setup"
 
-# Check if admin user already exists
+# Check for an existing admin account, including on installations where other
+# users have already registered.
 has_users=false
 if [ "$IN_DOCKER" = true ]; then
-  [ -f /var/www/html/conf/users.auth.php ] && has_users=true
+  existing=$(cat /var/www/html/conf/users.auth.php)
 else
-  existing=$(docker compose exec -T dokuwiki cat /var/www/html/conf/users.auth.php 2>/dev/null || true)
-  if [ -n "$existing" ] && echo "$existing" | grep -qv '^#'; then
-    has_users=true
-  fi
+  existing=$(docker compose exec -T dokuwiki cat /var/www/html/conf/users.auth.php)
+fi
+if printf '%s\n' "$existing" | awk -F: '$0 !~ /^#/ && NF >= 5 && ("," $5 ",") ~ /,admin,/ { found = 1 } END { exit !found }'; then
+  has_users=true
 fi
 
 if [ "$has_users" = true ]; then
-  echo "  [skip] Users already configured"
+  echo "  [skip] An admin account already exists"
 else
   while true; do
     read -rp "  Admin username [admin]: " admin_user
     admin_user="${admin_user:-admin}"
+    admin_user=$(printf '%s' "$admin_user" | tr '[:upper:]' '[:lower:]')
     if [[ "$admin_user" =~ ^[a-zA-Z0-9_-]+$ ]]; then
-      break
+      if printf '%s\n' "$existing" | awk -F: -v name="$admin_user" '$0 !~ /^#/ && $1 == name { found = 1 } END { exit !found }'; then
+        echo "  Username already exists. Choose another username."
+      else
+        break
+      fi
+    else
+      echo "  Invalid username. Use only letters, digits, hyphens, and underscores."
     fi
-    echo "  Invalid username. Use only letters, digits, hyphens, and underscores."
   done
 
   while true; do
@@ -99,43 +107,37 @@ else
   done
 
   while true; do
-    read -rsp "  Admin password: " admin_pass
+    IFS= read -rsp "  Admin password: " admin_pass
     echo ""
-    read -rsp "  Confirm password: " admin_pass2
+    IFS= read -rsp "  Confirm password: " admin_pass2
     echo ""
-    if [ "$admin_pass" = "$admin_pass2" ]; then
+    if [ -z "$admin_pass" ]; then
+      echo "  Password cannot be empty."
+    elif [ "$admin_pass" = "$admin_pass2" ]; then
       break
+    else
+      echo "  Passwords do not match. Try again."
     fi
-    echo "  Passwords do not match. Try again."
   done
 
   # Generate bcrypt hash via container PHP
   echo "  Generating password hash..."
-  hash=$(printf '%s' "$admin_pass" | run_php "echo password_hash(trim(fgets(STDIN)), PASSWORD_BCRYPT);" 2>/dev/null || true)
+  hash=$(printf '%s' "$admin_pass" | run_php 'echo password_hash(stream_get_contents(STDIN), PASSWORD_BCRYPT);')
 
   if [ -z "$hash" ]; then
-    echo "  WARNING: Could not generate hash. Create admin via DokuWiki web admin instead."
+    echo "  ERROR: Could not generate password hash."
+    exit 1
   else
     user_line="${admin_user}:${hash}:${admin_name}:${admin_email}:admin,user"
     if [ "$IN_DOCKER" = true ]; then
-      echo "$user_line" > /var/www/html/conf/users.auth.php
+      printf '\n%s\n' "$user_line" >> /var/www/html/conf/users.auth.php
       chown www-data:www-data /var/www/html/conf/users.auth.php
     else
-      echo "$user_line" | docker compose exec -T dokuwiki sh -c 'cat > /var/www/html/conf/users.auth.php && chown www-data:www-data /var/www/html/conf/users.auth.php'
+      printf '\n%s\n' "$user_line" | docker compose exec -T dokuwiki sh -c 'cat >> /var/www/html/conf/users.auth.php && chown www-data:www-data /var/www/html/conf/users.auth.php'
     fi
     echo "  [created] Admin account '${admin_user}'"
   fi
 
-  # Set up default ACL
-  acl_content="*               @ALL         1
-*               @admin       255"
-  if [ "$IN_DOCKER" = true ]; then
-    echo "$acl_content" > /var/www/html/conf/acl.auth.php
-    chown www-data:www-data /var/www/html/conf/acl.auth.php
-  else
-    echo "$acl_content" | docker compose exec -T dokuwiki sh -c 'cat > /var/www/html/conf/acl.auth.php && chown www-data:www-data /var/www/html/conf/acl.auth.php'
-  fi
-  echo "  [created] Default ACL rules"
 fi
 echo ""
 
@@ -151,18 +153,24 @@ if [ -n "$logbook_name" ]; then
 fi
 
 if [ -n "$logbook_name" ]; then
-  logbook_dir="data/pages/${logbook_name}"
-  if [ -d "$logbook_dir" ]; then
-    echo "  [skip] Logbook '${logbook_name}' already exists"
-  else
-    mkdir -p "$logbook_dir"
-    cat > "${logbook_dir}/start.txt" <<EOF
-====== ${logbook_name} ======
-
-Logbook created on $(date +%Y-%m-%d).
-EOF
-    echo "  [created] Logbook '${logbook_name}'"
-  fi
+  logbook_name=$(printf '%s' "$logbook_name" | tr '[:upper:]' '[:lower:]')
+  run_php '
+    define("DOKU_INC", "/var/www/html/");
+    require_once DOKU_INC . "inc/init.php";
+    $name = cleanID($argv[1]);
+    if ($name === "" || in_array($name, ["wiki", "playground", "help", "archive", "data", "conf", "bin", "inc"], true)) {
+        fwrite(STDERR, "Invalid or reserved logbook name.\n");
+        exit(1);
+    }
+    $id = $name . ":" . $conf["start"];
+    if (is_dir(dirname(wikiFN($id)))) {
+        echo "  [skip] Logbook $name already exists\n";
+        exit;
+    }
+    saveWikiText($id, "====== $name ======\n\nLogbook created on " . date("Y-m-d") . ".", "Created new logbook");
+    if (!page_exists($id)) exit(1);
+    echo "  [created] Logbook $name\n";
+  ' -- "$logbook_name"
 fi
 echo ""
 

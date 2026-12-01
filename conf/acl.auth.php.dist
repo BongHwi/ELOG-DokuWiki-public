@@ -11,10 +11,10 @@
 #  16  = Delete
 # 255  = Admin (full access)
 #
-# Common combined levels:
-#  12  = Create + Upload
-#  15  = Create + Upload + Delete
-#
+# Permissions are cumulative: level 8 includes create and upload, and level
+# 16 also includes delete. elogguard reserves changes to existing entries and
+# numbered logbook attachments for administrators. Create permits text and
+# replies; use Upload on the logbook namespace for a shift member who adds files.
 #
 # Entries are append-only: with the elogguard plugin, users who are not
 # administrators can create entries and upload attachments where the ACL grants
@@ -27,11 +27,11 @@
 *               @ALL         1
 *               @admin       255
 
-# Automation accounts (XML-RPC posting)
-*               @automation  15
+# Grant automation accounts upload rights in each intended logbook.
+# mylogbook:*   @automation  8
 
 # Example: restrict a logbook to a specific group
-# mylogbook:*   @mylogbook   12
+# mylogbook:*   @mylogbook   8
 # mylogbook:*   @admin       255
 
 # Archive namespace (read-only for everyone)

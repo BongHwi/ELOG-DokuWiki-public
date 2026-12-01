@@ -7,35 +7,23 @@
  * Determine an author string from DokuWiki metadata.
  *
  * In some remote/XML-RPC setups, the `creator` field can be missing/empty even
- * though `last_change[user]` is present. Prefer creator, then last_change user.
+ * though the page has an Author header. Use the last change only as a fallback.
  */
-function elog_meta_author($meta) {
+function elog_meta_author($meta, $embedded = '') {
+    $creator = trim((string)($meta['creator'] ?? ''));
+    if ($creator !== '') return $creator;
+    if ($embedded !== '') return $embedded;
     $user = '';
     if (is_array($meta)) {
-        $user = trim((string)($meta['creator'] ?? ''));
-        if ($user === '') $user = trim((string)($meta['last_change']['user'] ?? ''));
-        if ($user === '') $user = trim((string)($meta['contributor'] ?? ''));
+        $user = trim((string)($meta['last_change']['user'] ?? ''));
+        if ($user === '' && !empty($meta['contributor']) && is_array($meta['contributor'])) {
+            $user = (string) reset($meta['contributor']);
+        }
         if ($user === '') $user = trim((string)($meta['user'] ?? ''));
     }
     if ($user === '') return 'Anonymous';
 
-    // Prefer real name when available, but fall back to login name.
-    if (function_exists('auth_getUserData')) {
-        $ud = auth_getUserData($user);
-        if (is_array($ud) && !empty($ud['name'])) return $ud['name'];
-    }
     return $user;
-}
-
-/**
- * Parse an embedded Author: line from the raw page text.
- */
-function elog_parse_author_line($raw_content) {
-    if (!is_string($raw_content) || $raw_content === '') return '';
-    if (preg_match('/^Author:\s*(.*)$/m', $raw_content, $matches)) {
-        return trim($matches[1]);
-    }
-    return '';
 }
 
 /**
@@ -70,127 +58,50 @@ function elog_is_logbook_root() {
 /**
  * Get pages in the current namespace
  */
-function elog_get_pages() {
-    global $ID, $conf;
-    
-    $ns = getNS($ID);
-    if (empty($ns)) return array();
+/** Return the readable numeric entry IDs in a single logbook. */
+function elog_entry_ids($ns) {
+    global $conf;
+    if ($ns === '' || $ns === false) return [];
+    $dir = dirname(wikiFN($ns . ':' . $conf['start']));
+    if (!is_dir($dir)) return [];
 
-    $dir = $conf['datadir'] . '/' . utf8_encodeFN(str_replace(':', '/', $ns));
-    $data = array();
-    
-    if (is_dir($dir)) {
-        $files = scandir($dir);
-        // msg("Debug: Scanning dir $dir, found " . count($files) . " files.", 1);
-        foreach ($files as $file) {
-            if ($file == '.' || $file == '..') continue;
-            if (substr($file, -4) != '.txt') continue;
-            
-            $id = $ns . ':' . substr($file, 0, -4);
-            
-            // Skip the start page itself from the list
-            if ($id == $ID) continue;
+    $ids = [];
+    foreach (scandir($dir) as $file) {
+        if (!preg_match('/^([0-9]+)\.txt$/D', $file, $match)) continue;
+        $id = $ns . ':' . $match[1];
+        if (auth_quickaclcheck($id) >= AUTH_READ) $ids[] = $id;
+    }
+    return $ids;
+}
 
-            $meta = p_get_metadata($id);
-            $date = $meta['date']['created'] ?? filemtime($dir . '/' . $file);
-            
-            // Get raw content to parse Type, Category, Subject
-            $raw_content = io_readFile($dir . '/' . $file);
-            $user = elog_meta_author($meta);
-            if ($user === 'Anonymous') {
-                $author_line = elog_parse_author_line($raw_content);
-                if ($author_line !== '') $user = $author_line;
-            }
-            
-            // Default values
-            $type = 'General';
-            $category = 'General';
-            $tags = '';
-            $reply_to = '';
-            $subject = $meta['title'] ?? noNS($id); // Default subject to title
-            
-            // Parse for "Type: ...", "Category: ...", "Subject: ..."
-            // We look for these patterns at the beginning of lines
-            if (preg_match('/^Type:\s*(.*)$/m', $raw_content, $matches)) {
-                $type = trim($matches[1]);
-            }
-            if (preg_match('/^Category:\s*(.*)$/m', $raw_content, $matches)) {
-                $category = trim($matches[1]);
-            }
-            if (preg_match('/^Tags:\s*(.*)$/m', $raw_content, $matches)) {
-                $tags = trim($matches[1]);
-            }
-            if (preg_match('/^ReplyTo:\s*(.*)$/m', $raw_content, $matches)) {
-                $reply_to = trim($matches[1]);
-            }
-            if (preg_match('/^Subject:\s*(.*)$/m', $raw_content, $matches)) {
-                $subject = trim($matches[1]);
-            } else {
-                // If no "Subject:" line, rely on the first heading or ID
-                 $instructions = p_get_instructions($raw_content);
-                 // Find first header
-                 foreach($instructions as $ins) {
-                     if ($ins[0] == 'header') {
-                         $subject = $ins[1][0];
-                         break;
-                     }
-                 }
-            }
-            
-            $data[] = array(
-                'id' => noNS($id),
-                'full_id' => $id,
-                'date' => $date,
-                'author' => $user,
-                'subject' => $subject,
-                'type' => $type,
-                'category' => $category,
-                'tags' => $tags,
-                'reply_to' => $reply_to
-            );
-        }
+function elog_get_pages($ns) {
+    $pages = [];
+    foreach (elog_entry_ids($ns) as $id) {
+        $data = elog_get_entry_data($id);
+        $meta = p_get_metadata($id);
+        $pages[] = [
+            'id' => noNS($id),
+            'full_id' => $id,
+            'date' => $meta['date']['created'] ?? filemtime(wikiFN($id)),
+            'author' => elog_meta_author($meta, $data['author']),
+            'subject' => $data['subject'] ?: ($meta['title'] ?? noNS($id)),
+            'type' => $data['type'],
+            'category' => $data['category'],
+            'tags' => $data['tags'],
+            'reply_to' => $data['reply_to'],
+        ];
     }
-    
-    // Check for "Subject: ..." or other artifacts in tags and clean them
-    foreach ($data as &$page) {
-        if (!empty($page['tags'])) {
-             // Sometimes "Subject: ..." might be caught if regex is loose
-             $page['tags'] = preg_replace('/Subject:.*$/', '', $page['tags']);
-             $page['tags'] = trim($page['tags']);
-        }
-    }
-    unset($page);
-    
-    // Sort Logic
-    // We don't have $mode here unless passed as argument or retrieved from $_GET
-    $mode = $_GET['mode'] ?? 'summary';
-
-    if ($mode == 'threaded') {
-        // Threaded mode sorting is handled by elog_build_threaded_list()
-        // Default sort by date descending as base
-        usort($data, function($a, $b) {
-            return $b['date'] - $a['date'];
-        });
-    } else {
-        // Default: Sort by Date Descending
-        usort($data, function($a, $b) {
-            return $b['date'] - $a['date'];
-        });
-    }
-    
-    return $data;
+    usort($pages, function ($a, $b) {
+        return ($b['date'] <=> $a['date']) ?: strnatcmp($b['id'], $a['id']);
+    });
+    return $pages;
 }
 
 /**
  * Get existing metadata (Categories and Tags) from the current namespace
  */
 function elog_get_existing_metadata($ns) {
-    // We can reuse elog_get_pages, effectively it scans the current directory
-    // Note: elog_get_pages relies on global $ID, so we might need to temporarily switch it 
-    // or just rely on the fact that we are in the namespace. 
-    // However, elog_get_pages implementation uses getNS($ID) effectively.
-    
-    $pages = elog_get_pages();
+    $pages = elog_get_pages($ns);
     $categories = array();
     $tags = array();
     
@@ -221,29 +132,11 @@ function elog_get_existing_metadata($ns) {
 function elog_render_view_metadata() {
     global $ID, $conf;
     
-    $file = wikiFN($ID);
-    if (!file_exists($file)) return;
-    
-    $raw_content = io_readFile($file);
-    
-    $type = 'General';
-    $category = 'General';
-    $tags = '';
-    
-    if (preg_match('/^Type:\s*(.*)$/m', $raw_content, $matches)) $type = trim($matches[1]);
-    if (preg_match('/^Category:\s*(.*)$/m', $raw_content, $matches)) $category = trim($matches[1]);
-    if (preg_match('/^Tags:\s*(.*)$/m', $raw_content, $matches)) $tags = trim($matches[1]);
-    
-    // Clean tags
-    $tags = preg_replace('/Subject:.*$/', '', $tags); // Safety
-    $tag_list = array_filter(array_map('trim', explode(',', $tags)));
-    
-    // Subject
-    $subject = p_get_metadata($ID, 'title');
-    if (empty($subject)) {
-         if (preg_match('/^Subject:\s*(.*)$/m', $raw_content, $matches)) $subject = trim($matches[1]);
-         else $subject = noNS($ID);
-    }
+    $data = elog_get_entry_data($ID);
+    $type = $data['type'];
+    $category = $data['category'];
+    $tag_list = array_filter(array_map('trim', explode(',', $data['tags'])), 'strlen');
+    $subject = $data['subject'] ?: (p_get_metadata($ID, 'title') ?: noNS($ID));
 
     // Base ID for filters (current namespace start page)
     $filter_base_id = getNS($ID) . ':' . $conf['start'];
@@ -290,10 +183,9 @@ function elog_render_view_metadata() {
 /**
  * Render the ELOG control bar (Search/Filter/Pagination)
  */
-function elog_render_controls($categories, $current_filters) {
+function elog_render_controls($categories, $years, $current_filters) {
     global $ID;
     
-    $years = range(date('Y'), 2020); 
     $months = array('01','02','03','04','05','06','07','08','09','10','11','12');
     $limits = array(20, 50, 100, 200);
     
@@ -453,6 +345,10 @@ function elog_build_threaded_list($pages) {
         }
     }
 
+    // Old or imported records may form a reply cycle and have no root.
+    foreach ($pages as $page) {
+        if (!isset($visited[$page['id']])) $result[] = $page;
+    }
     return $result;
 }
 
@@ -462,23 +358,25 @@ function elog_build_threaded_list($pages) {
 function elog_render_list() {
     global $ID;
     
-    $all_pages = elog_get_pages();
+    global $INPUT;
+    $all_pages = elog_get_pages(getNS($ID));
+    $mode = $INPUT->get->str('mode', 'summary');
+    if (!in_array($mode, ['summary', 'threaded', 'full'], true)) $mode = 'summary';
+    $find_id = $INPUT->get->str('find_id');
+    $filter_category = $INPUT->get->str('filter_category');
+    $filter_type = $INPUT->get->str('filter_type');
+    $filter_tag = $INPUT->get->str('filter_tag');
+    $filter_year = $INPUT->get->str('filter_year');
+    $filter_month = $INPUT->get->str('filter_month');
+    $limit = $INPUT->get->str('limit', '20');
+    if (!in_array($limit, ['20', '50', '100', '200', 'all'], true)) $limit = '20';
+    $page_size = $limit === 'all' ? max(1, count($all_pages)) : (int) $limit;
+    $page_num = $INPUT->get->int('page', 1);
+    $years = array_unique(array_map(function ($page) {
+        return date('Y', $page['date']);
+    }, $all_pages));
+    rsort($years);
 
-    
-    // Get parameters
-    $mode = $_GET['mode'] ?? 'summary';
-    $find_id = $_GET['find_id'] ?? '';
-    $filter_category = $_GET['filter_category'] ?? '';
-    $filter_type = $_GET['filter_type'] ?? '';
-    $filter_tag = $_GET['filter_tag'] ?? '';
-    $filter_year = $_GET['filter_year'] ?? '';
-    $filter_month = $_GET['filter_month'] ?? '';
-    $limit = $_GET['limit'] ?? 20;
-    $page_num = $_GET['page'] ?? 1;
-    
-    if ($limit == 'all') $limit = count($all_pages);
-    if ($limit < 1) $limit = 20;
-    
     // Extract Categories for dropdown
     $categories = array_unique(array_map(function($p) { return $p['category']; }, $all_pages));
     sort($categories);
@@ -486,7 +384,7 @@ function elog_render_list() {
     // Filter Logic
     $filtered_pages = array_filter($all_pages, function($p) use ($find_id, $filter_category, $filter_type, $filter_tag, $filter_year, $filter_month) {
         // ID Filter
-        if (!empty($find_id) && stripos($p['id'], $find_id) === false) return false;
+        if ($find_id !== '' && stripos($p['id'], $find_id) === false) return false;
         
         // Category Filter
         if (!empty($filter_category) && $p['category'] != $filter_category) return false;
@@ -508,10 +406,6 @@ function elog_render_list() {
         return true;
     });
     
-    // Debug
-    // msg("Debug: All Pages: " . count($all_pages) . ", Filtered Pages: " . count($filtered_pages), 1);
-    // msg("Debug: Filters - Type: '$filter_type', Tag: '$filter_tag', Cat: '$filter_category', Year: '$filter_year', Month: '$filter_month', Find ID: '$find_id'", 1);
-    
     // Build threaded list if in threaded mode (before pagination)
     if ($mode == 'threaded') {
         $filtered_pages = elog_build_threaded_list($filtered_pages);
@@ -519,15 +413,15 @@ function elog_render_list() {
 
     // Pagination Logic
     $total_entries = count($filtered_pages);
-    $total_pages = ceil($total_entries / $limit);
+    $total_pages = ceil($total_entries / $page_size);
     if ($page_num > $total_pages) $page_num = $total_pages;
     if ($page_num < 1) $page_num = 1;
 
-    $offset = ($page_num - 1) * $limit;
-    $display_pages = array_slice($filtered_pages, $offset, $limit);
+    $offset = ($page_num - 1) * $page_size;
+    $display_pages = array_slice($filtered_pages, $offset, $page_size);
     
     // Render
-    elog_render_controls($categories, compact('mode', 'find_id', 'filter_category', 'filter_type', 'filter_tag', 'filter_year', 'filter_month', 'limit'));
+    elog_render_controls($categories, $years, compact('mode', 'find_id', 'filter_category', 'filter_type', 'filter_tag', 'filter_year', 'filter_month', 'limit'));
     
     // Mode Switcher
     echo '<div class="mb-2">';
@@ -604,8 +498,7 @@ function elog_render_list() {
                  echo '</div>';
              }
              // Render content without metadata headers (Type, Category, Tags, Subject)
-             $raw = rawWiki($page['full_id']);
-             $raw = preg_replace('/^(Type|Category|Subject|Tags|ReplyTo|RootPlots):\s*.*\n?/mi', '', $raw);
+             $raw = elog_get_entry_data($page['full_id'])['wikitext'];
              echo p_render('xhtml', p_get_instructions($raw), $info);
              // Attached images
              elog_render_attachments_inline($page['full_id']);
@@ -646,61 +539,33 @@ function elog_render_list() {
 }
 
 
-/**
- * Check if the ID is a log entry (numeric ID)
- */
-/**
- * Check if the ID is a log entry (numeric ID)
- */
+/** Entries use decimal page numbers within a logbook. */
 function elog_is_log_entry($id) {
-    if (strpos($id, ':') === false) return false;
-    $parts = explode(':', $id);
-    $name = end($parts);
-    return is_numeric($name); 
+    return getNS($id) !== false && ctype_digit(noNS($id));
 }
 
-/**
- * Parse existing log entry content
- */
+/** Parse only the leading metadata block. Body lines may contain the same labels. */
 function elog_get_entry_data($id) {
-    $raw = rawWiki($id);
-    // Normalize newlines
-    $raw = str_replace(["\r\n", "\r"], "\n", $raw);
-    
-    $data = [
-        'type' => 'General',
-        'category' => 'General',
-        'tags' => '',
-        'reply_to' => '',
-        'root_plots' => '',
-        'subject' => '',
-        'content' => $raw
-    ];
-    
+    $source = rawWiki($id);
+    $raw = str_replace(["\r\n", "\r"], "\n", $source);
+    $data = ['type' => 'General', 'category' => 'General', 'tags' => '', 'author' => '',
+        'subject' => '', 'reply_to' => '', 'root_plots' => '', 'source_digest' => hash('sha256', $source)];
+    $fields = ['type' => 'type', 'category' => 'category', 'tags' => 'tags', 'author' => 'author',
+        'subject' => 'subject', 'replyto' => 'reply_to', 'rootplots' => 'root_plots'];
     $lines = explode("\n", $raw);
-    $body_start = 0;
-    
-    foreach ($lines as $i => $line) {
-        $trim_line = trim($line);
-        if (preg_match('/^Type:\s*(.*)/iu', $trim_line, $m)) $data['type'] = trim($m[1]);
-        elseif (preg_match('/^Category:\s*(.*)/iu', $trim_line, $m)) $data['category'] = trim($m[1]);
-        elseif (preg_match('/^Tags:\s*(.*)/iu', $trim_line, $m)) $data['tags'] = trim($m[1]);
-        elseif (preg_match('/^ReplyTo:\s*(.*)/iu', $trim_line, $m)) $data['reply_to'] = trim($m[1]);
-        elseif (preg_match('/^RootPlots:\s*(.*)/iu', $trim_line, $m)) $data['root_plots'] = trim($m[1]);
-        elseif (preg_match('/^Subject:\s*(.*)/iu', $trim_line, $m)) $data['subject'] = trim($m[1]);
-        elseif (preg_match('/^======\s*(.*)\s*======/u', $trim_line, $m)) {
-            if (empty($data['subject'])) $data['subject'] = trim($m[1]);
-            $body_start = $i + 1;
-            break; // End of headers
-        }
+    $i = 0;
+    while (isset($lines[$i]) && preg_match('/^([a-z]+):[ \t]*(.*)$/i', $lines[$i], $match)) {
+        $key = strtolower($match[1]);
+        if (!isset($fields[$key])) break;
+        $data[$fields[$key]] = trim($match[2]);
+        $i++;
     }
-    
-    // Remaining is body
-    if ($body_start > 0 && $body_start < count($lines)) {
-        $data['content'] = implode("\n", array_slice($lines, $body_start));
-        $data['content'] = trim($data['content']);
+    $data['wikitext'] = implode("\n", array_slice($lines, $i));
+    $data['content'] = $data['wikitext'];
+    if (preg_match('/^\n*======[ \t]*(.*?)[ \t]*======\h*(?:\n\n?|$)/', $data['wikitext'], $heading)) {
+        if ($data['subject'] === '') $data['subject'] = trim($heading[1]);
+        $data['content'] = substr($data['wikitext'], strlen($heading[0]));
     }
-    
     return $data;
 }
 
@@ -723,7 +588,7 @@ function elog_render_thread_context($id) {
         if (isset($visited[$parent_num])) break; // cycle prevention
         $visited[$parent_num] = true;
         $parent_id = $ns . ':' . $parent_num;
-        if (!page_exists($parent_id)) break;
+        if (!ctype_digit($parent_num) || auth_quickaclcheck($parent_id) < AUTH_READ || !page_exists($parent_id)) break;
         $pdata = elog_get_entry_data($parent_id);
         array_unshift($ancestors, [
             'id' => $parent_num,
@@ -735,38 +600,21 @@ function elog_render_thread_context($id) {
         $depth++;
     }
 
-    // Find direct replies (entries whose reply_to == current_num)
-    global $conf;
-    $dir = $conf['datadir'] . '/' . utf8_encodeFN(str_replace(':', '/', $ns));
     $replies = [];
-    if (is_dir($dir)) {
-        $files = scandir($dir);
-        foreach ($files as $file) {
-            if (substr($file, -4) != '.txt') continue;
-            $name = substr($file, 0, -4);
-            if (!is_numeric($name) || $name == $current_num) continue;
-            $raw = io_readFile($dir . '/' . $file);
-            if (preg_match('/^ReplyTo:\s*(.*)$/m', $raw, $m) && trim($m[1]) == $current_num) {
-                $child_id = $ns . ':' . $name;
-                $child_subject = '';
-                if (preg_match('/^Subject:\s*(.*)$/m', $raw, $sm)) $child_subject = trim($sm[1]);
-                $child_meta = p_get_metadata($child_id);
-                $child_author = elog_meta_author($child_meta);
-                if ($child_author === 'Anonymous') {
-                    $author_line = elog_parse_author_line($raw);
-                    if ($author_line !== '') $child_author = $author_line;
-                }
-                $replies[] = [
-                    'id' => $name,
-                    'full_id' => $child_id,
-                    'subject' => $child_subject ?: $name,
-                    'author' => $child_author,
-                    'date' => $child_meta['date']['created'] ?? filemtime($dir . '/' . $file)
-                ];
-            }
-        }
-        usort($replies, function($a, $b) { return $a['date'] - $b['date']; });
+    foreach (elog_entry_ids($ns) as $child_id) {
+        if ($child_id === $id) continue;
+        $child = elog_get_entry_data($child_id);
+        if ($child['reply_to'] !== $current_num) continue;
+        $meta = p_get_metadata($child_id);
+        $replies[] = [
+            'id' => noNS($child_id),
+            'full_id' => $child_id,
+            'subject' => $child['subject'] ?: noNS($child_id),
+            'author' => elog_meta_author($meta, $child['author']),
+            'date' => $meta['date']['created'] ?? filemtime(wikiFN($child_id))
+        ];
     }
+    usort($replies, function ($a, $b) { return $a['date'] <=> $b['date']; });
 
     if (empty($ancestors) && empty($replies)) return;
 
@@ -810,11 +658,6 @@ function elog_render_thread_context($id) {
 }
 
 /**
- * Get data from an existing log entry
- */
-// Helper functions removed (elog_get_entry_data, etc) as we reverted to creation-only mode.
-
-/**
  * Whether the current request comes from a logged-in user.
  */
 function elog_is_logged_in() {
@@ -828,10 +671,32 @@ function elog_is_logged_in() {
  * checkSecurityToken() alone is not enough: it always passes for anonymous requests.
  */
 function elog_can_post($ns) {
+    global $conf;
     $ns = cleanID((string)$ns);
     if ($ns === '') return false;
     if (!elog_is_logged_in()) return false;
-    return auth_quickaclcheck($ns . ':*') >= AUTH_CREATE;
+    $top = explode(':', $ns, 2)[0];
+    return in_array($top, elog_get_logbooks(), true)
+        && is_dir(dirname(wikiFN($ns . ':' . $conf['start'])))
+        && auth_quickaclcheck($ns . ':*') >= AUTH_CREATE;
+}
+
+function elog_can_upload($ns) {
+    return elog_can_post($ns) && auth_quickaclcheck(cleanID($ns) . ':*') >= AUTH_UPLOAD;
+}
+
+function elog_root_temp_suffix($name) {
+    $prefix = 'temp_' . elog_temp_user_key() . '_';
+    if (basename($name) !== $name || strpos($name, $prefix) !== 0) return '';
+    $tail = substr($name, strlen($prefix));
+    if (!preg_match('/^([0-9]+)_(.+\.root)$/i', $tail, $m) || cleanID($m[2]) !== $m[2]) return '';
+    return $m[1] . '_0_' . $m[2];
+}
+
+function elog_upload_precheck($ns) {
+    if ((empty($_FILES['log_images']['name'][0]) && trim((string)($_POST['root_temp_files'] ?? '')) === '') || elog_can_upload($ns)) return true;
+    msg('You do not have permission to upload attachments. Copy your text before continuing.<br><textarea readonly rows="10" style="width:100%">' . hsc((string)($_POST['log_content'] ?? '')) . '</textarea>', -1);
+    return false;
 }
 
 /**
@@ -870,7 +735,7 @@ function elog_next_entry_number($ns) {
         array($conf['datadir'] . '/' . $rel, '/^(\d+)\.txt$/'),                 // existing entries
         array($conf['metadir'] . '/' . $rel, '/^(\d+)\.(changes|meta)$/'),      // history, kept after deletion
         array($conf['olddir'] . '/' . $rel, '/^(\d+)\.\d+\.txt(\.gz|\.bz2)?$/'), // old revisions
-        array($conf['mediadir'] . '/' . $rel, '/^(\d+)_\d{9,}_\d+_/'),          // attachments: <number>_<time>_<index>_<name>
+        array($conf['mediadir'] . '/' . $rel, '/^(\d+)_/'),                     // current and legacy attachments
     );
     foreach ($sources as $source) {
         list($dir, $pattern) = $source;
@@ -885,10 +750,110 @@ function elog_next_entry_number($ns) {
     return $max_id + 1;
 }
 
+/** Create a numbered entry while holding the shared per-logbook allocation lock. */
+function elog_create_entry($ns, $content, $summary) {
+    global $conf;
+
+    $ns = cleanID((string)$ns);
+    if ($ns === '' || !elog_can_post($ns)) return false;
+
+    $lock_path = $conf['lockdir'] . '/elog-entry-' . hash('sha256', $ns) . '.lock';
+    $lock = @fopen($lock_path, 'c');
+    if ($lock === false) return false;
+    if (!flock($lock, LOCK_EX)) {
+        fclose($lock);
+        return false;
+    }
+
+    try {
+        $page_id = $ns . ':' . elog_next_entry_number($ns);
+        saveWikiText($page_id, $content, $summary);
+        clearstatcache();
+        return page_exists($page_id) ? $page_id : false;
+    } finally {
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
+}
+
+/** Prefer the installed versioned assets; older manual installs can use the CDN. */
+function elog_frontend_asset_url($path, $fallback) {
+    return is_file(DOKU_INC . 'lib/elog-assets/' . $path)
+        ? DOKU_BASE . 'lib/elog-assets/' . $path : $fallback;
+}
+
+function elog_jsroot_url() {
+    return elog_frontend_asset_url('jsroot-7.8.0/modules/main.mjs', 'https://root.cern/js/7.8.0/modules/main.mjs');
+}
+
+/** Decode structured references, retaining legacy strings for old entries. */
+function elog_parse_root_plots($value) {
+    if (strpos($value, 'json:') === 0) {
+        $items = json_decode(substr($value, 5), true);
+        if (!is_array($items)) return [];
+        $result = [];
+        foreach ($items as $item) {
+            if (is_string($item)) {
+                if ($item !== '') $result[] = $item;
+            } elseif (is_array($item) && isset($item['suffix'], $item['path'])
+                && is_string($item['suffix']) && is_string($item['path'])
+                && preg_match('/^[0-9]+_0_.+\.root$/i', $item['suffix'])
+                && cleanID($item['suffix']) === $item['suffix'] && strpos($item['suffix'], ':') === false
+                && $item['path'] !== '') {
+                $result[] = ['suffix' => $item['suffix'], 'path' => $item['path']];
+            }
+        }
+        return $result;
+    }
+    $value = trim($value);
+    if ($value === '') return [];
+    // Legacy filenames and object paths can both contain unescaped commas.
+    // Keep the source intact until the renderer can identify a single target.
+    return [$value];
+}
+
+/** Validate structured references before placing them in the metadata line. */
+function elog_serialize_root_plots($value) {
+    if (strpos($value, 'json:') !== 0) return $value;
+    return 'json:' . json_encode(elog_parse_root_plots($value), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+}
+
+/** Serialize the same entry format on creation and administrator correction. */
+function elog_form_wikitext($reply_to, $author = '') {
+    global $INPUT;
+    $post = $INPUT->post;
+    $category = $post->str('log_category');
+    if ($category === '___new___') $category = $post->str('log_category_new');
+    $subject = trim(preg_replace('/[\r\n]+/', ' ', $post->str('log_subject')));
+    if ($subject === '') $subject = 'Untitled';
+    $fields = [
+        'Type' => $post->str('log_type', 'General'), 'Category' => $category,
+        'Tags' => $post->str('log_tags_input'), 'Author' => $author,
+        'ReplyTo' => $reply_to, 'RootPlots' => elog_serialize_root_plots($post->str('root_plots')), 'Subject' => $subject,
+    ];
+    $lines = [];
+    foreach ($fields as $key => $value) {
+        $value = trim(preg_replace('/[\r\n]+/', ' ', $value));
+        if ($value !== '' || $key === 'Type' || $key === 'Tags') $lines[] = $key . ': ' . $value;
+    }
+    return implode("\n", $lines) . "\n====== " . $subject . " ======\n\n" . $post->str('log_content');
+}
+
 function elog_handle_actions() {
-    global $ID, $conf, $ACT, $INFO;
+    global $ID, $conf, $ACT, $INFO, $INPUT;
 
     $do = $_REQUEST['do'] ?? '';
+
+    if ($do === 'elog_preview') {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !elog_can_post(getNS($ID))
+            || auth_quickaclcheck($ID) < AUTH_READ || !checkSecurityToken()) {
+            http_response_code(403);
+            exit;
+        }
+        header('Content-Type: text/html; charset=utf-8');
+        echo p_render('xhtml', p_get_instructions($INPUT->post->str('log_content')), $info);
+        exit;
+    }
 
     // 1. Show New Log Form
     if ($do == 'newlog') {
@@ -896,14 +861,13 @@ function elog_handle_actions() {
             msg('Log in with posting rights to create a log entry.', -1);
             return;
         }
-        if (!defined('ELOG_NEWLOG_MODE')) define('ELOG_NEWLOG_MODE', 1);
         $ACT = 'newlog_form';
         return;
     }
 
     // 1b. Show Reply Form
     if ($do == 'reply' && elog_is_log_entry($ID)) {
-        if (!elog_can_post(getNS($ID))) {
+        if (!page_exists($ID) || auth_quickaclcheck($ID) < AUTH_READ || !elog_can_post(getNS($ID))) {
             return;
         }
         $ACT = 'reply_form';
@@ -912,8 +876,8 @@ function elog_handle_actions() {
 
     // 1c. Show "Add Attachment" form (append-only: files are added, the entry text is not changed)
     if ($do == 'attach' && elog_is_log_entry($ID) && page_exists($ID)) {
-        if (!elog_can_post(getNS($ID))) {
-            msg('Log in with posting rights to add attachments.', -1);
+        if (auth_quickaclcheck($ID) < AUTH_READ || !elog_can_upload(getNS($ID))) {
+            msg('Log in with upload rights to add attachments.', -1);
             return;
         }
         $ACT = 'attach_form';
@@ -924,7 +888,7 @@ function elog_handle_actions() {
     if ($do == 'attach_save') {
         $real_id = cleanID(trim($_POST['real_id'] ?? ''));
         if (empty($real_id) || !elog_is_log_entry($real_id) || !page_exists($real_id)) return;
-        if (!elog_can_post(getNS($real_id))) {
+        if (auth_quickaclcheck($real_id) < AUTH_READ || !elog_can_upload(getNS($real_id))) {
             msg('Log in with posting rights to add attachments.', -1);
             return;
         }
@@ -961,49 +925,23 @@ function elog_handle_actions() {
         }
         if (!checkSecurityToken()) return;
 
-        // The entry number is chosen and the page is saved while holding a per-logbook lock,
-        // so two simultaneous posts cannot receive the same number (see below).
-        // Construct Content
-        $subject = trim($_POST['log_subject'] ?? ''); 
-        $type = trim($_POST['log_type'] ?? 'General');
-        $category = trim($_POST['log_category'] ?? '');
-        if ($category === '___new___') {
-            $category = trim($_POST['log_category_new'] ?? '');
+        if (!elog_upload_precheck($ns)) return;
+        $reply_to = trim($INPUT->post->str('log_reply_to'));
+        if ($reply_to !== '') {
+            $reply_id = $ns . ':' . $reply_to;
+            if (!ctype_digit($reply_to) || !page_exists($reply_id) || auth_quickaclcheck($reply_id) < AUTH_READ) {
+                msg('The entry being replied to is unavailable.', -1);
+                return;
+            }
         }
-        $tags = trim($_POST['log_tags_input'] ?? '');
-        $reply_to = trim($_POST['log_reply_to'] ?? '');
-        $content_body = $_POST['log_content'] ?? '';
 
-        if (empty($subject)) $subject = 'Untitled';
-
-        $content = "Type: " . $type . "\n";
-        if (!empty($category)) {
-            $content .= "Category: " . $category . "\n";
-        }
-        $content .= "Tags: " . $tags . "\n";
-        if (!empty($reply_to)) {
-            $content .= "ReplyTo: " . $reply_to . "\n";
-        }
-        $root_plots = trim($_POST['root_plots'] ?? '');
-        if (!empty($root_plots)) {
-            $content .= "RootPlots: " . $root_plots . "\n";
-        }
-        $content .= "Subject: " . $subject . "\n";
-        $content .= "====== " . $subject . " ======\n\n";
-        $content .= $content_body;
-
-        $lock_id = $conf['datadir'] . '/' . utf8_encodeFN(str_replace(':', '/', $ns)) . '/.elog_new_entry';
-        io_lock($lock_id);
-        $entry_num = elog_next_entry_number($ns);
-        $page_id = $ns . ':' . $entry_num;
-        saveWikiText($page_id, $content, "New Log Entry");
-        clearstatcache();
-        $saved = page_exists($page_id);
-        io_unlock($lock_id);
-        if (!$saved) {
-            // The save was refused (for example by the elogguard plugin); do not store attachments.
+        $content = elog_form_wikitext($reply_to);
+        $page_id = elog_create_entry($ns, $content, 'New Log Entry');
+        if ($page_id === false) {
+            msg('Could not save the log entry.', -1);
             return;
         }
+        $entry_num = noNS($page_id);
 
         // Handle Images (Creation)
         elog_handle_image_upload($page_id, $entry_num);
@@ -1023,70 +961,53 @@ function elog_handle_actions() {
         if (!checkSecurityToken()) return;
 
         $real_id = cleanID(trim($_POST['real_id'] ?? ''));
-        if (empty($real_id) || !page_exists($real_id)) return;
-        
-        // Construct Content (Duplicated logic, kept simple)
-        $subject = trim($_POST['log_subject'] ?? ''); 
-        $type = trim($_POST['log_type'] ?? 'General');
-        $category = trim($_POST['log_category'] ?? '');
-        if ($category === '___new___') {
-            $category = trim($_POST['log_category_new'] ?? '');
-        }
-        $tags = trim($_POST['log_tags_input'] ?? '');
-        $reply_to = trim($_POST['log_reply_to'] ?? '');
-        $content_body = $_POST['log_content'] ?? '';
+        if (empty($real_id) || !elog_is_log_entry($real_id)) return;
 
-        if (empty($subject)) $subject = 'Untitled';
+        if (!elog_upload_precheck(getNS($real_id))) return;
 
-        $content = "Type: " . $type . "\n";
-        if (!empty($category)) {
-            $content .= "Category: " . $category . "\n";
+        $submitted_digest = $_POST['source_digest'] ?? '';
+        $lock_path = $conf['lockdir'] . '/elog-edit-' . hash('sha256', $real_id) . '.lock';
+        $lock = @fopen($lock_path, 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            if ($lock !== false) fclose($lock);
+            msg('Could not lock the entry for editing. Copy your changes and try again.<br><textarea readonly rows="10" style="width:100%">' . hsc((string)($_POST['log_content'] ?? '')) . '</textarea>', -1);
+            return;
         }
-        $content .= "Tags: " . $tags . "\n";
-        if (!empty($reply_to)) {
-            $content .= "ReplyTo: " . $reply_to . "\n";
-        }
-        $root_plots = trim($_POST['root_plots'] ?? '');
-        if (!empty($root_plots)) {
-            $content .= "RootPlots: " . $root_plots . "\n";
-        }
-        $content .= "Subject: " . $subject . "\n";
-        $content .= "====== " . $subject . " ======\n\n";
-        $content .= $content_body;
 
-        saveWikiText($real_id, $content, "Edited Log Entry");
-        
-        // Handle Deletions (Admin Only)
-        if ($INFO['isadmin'] && !empty($_POST['delete_images'])) {
-            $media_root = $conf['mediadir'];
-            $ns_dir = utf8_encodeFN(str_replace(':', '/', getNS($real_id)));
-            $upload_dir = $media_root . '/' . $ns_dir;
-            
-            foreach ($_POST['delete_images'] as $del_img) {
-                // Security: Clean ID and ensure it belongs to this page?
-                // The filename format "100_..." implicitly binds it, but we should be careful.
-                // We should only delete files that exist in the directory.
-                $del_name = cleanID($del_img);
-                // Ensure no traversal
-                $del_name = basename($del_name);
-                
-                $file_path = $upload_dir . '/' . $del_name;
-                if (file_exists($file_path)) {
-                    @unlink($file_path);
-                    // Also delete meta if exists? 
-                    // @unlink($conf['metadir'] . '/' . $ns_dir . '/' . $del_name . '.meta');
+        try {
+            clearstatcache();
+            $current_source = page_exists($real_id) ? rawWiki($real_id) : null;
+            if (!is_string($submitted_digest) || $current_source === null || !hash_equals(hash('sha256', $current_source), $submitted_digest)) {
+                msg('This entry changed since you opened the form. Copy your changes and review the current entry before saving again.<br><textarea readonly rows="10" style="width:100%">' . hsc((string)($_POST['log_content'] ?? '')) . '</textarea>', -1);
+                return;
+            }
+
+            $existing = elog_get_entry_data($real_id);
+            $content = elog_form_wikitext($existing['reply_to'], $existing['author']);
+            saveWikiText($real_id, $content, "Edited Log Entry");
+            clearstatcache();
+            if (!page_exists($real_id) || rawWiki($real_id) !== cleanText($content)) {
+                msg('Could not save the entry. Copy your changes and try again.<br><textarea readonly rows="10" style="width:100%">' . hsc($INPUT->post->str('log_content')) . '</textarea>', -1);
+                return;
+            }
+
+            if ($INFO['isadmin'] && !empty($_POST['delete_images'])) {
+                require_once DOKU_INC . 'inc/media.php';
+                foreach ($_POST['delete_images'] as $del_img) {
+                    $del_name = cleanID($del_img);
+                    if (strpos($del_name, ':') !== false || strpos($del_name, noNS($real_id) . '_') !== 0) continue;
+                    $media_id = getNS($real_id) . ':' . $del_name;
+                    if (!is_file(mediaFN($media_id)) || !(media_delete($media_id, AUTH_DELETE) & DOKU_MEDIA_DELETED)) {
+                        msg('Could not delete attachment: ' . hsc($del_name), -1);
+                    }
                 }
             }
+            elog_handle_image_upload($real_id, noNS($real_id));
+            elog_rename_temp_root_files($real_id, noNS($real_id));
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
         }
-        
-        // Handle Images (Append)
-        // Extract number from ID e.g. elogtest:10 -> 10
-        $parts = explode(':', $real_id);
-        $num_part = end($parts); // "10"
-        elog_handle_image_upload($real_id, $num_part);
-
-        // Rename TEMP_ ROOT files to permanent names
-        elog_rename_temp_root_files($real_id, $num_part);
 
         send_redirect(wl($real_id, '', true, '&'));
     }
@@ -1106,7 +1027,7 @@ function elog_handle_actions() {
             echo json_encode(['success' => false, 'error' => 'No namespace']);
             exit;
         }
-        if (!elog_can_post($ns)) {
+        if (!elog_can_upload($ns)) {
             http_response_code(403);
             echo json_encode(['success' => false, 'error' => 'Not allowed']);
             exit;
@@ -1123,22 +1044,15 @@ function elog_handle_actions() {
             exit;
         }
 
-        $media_root = $conf['mediadir'];
-        $ns_dir = utf8_encodeFN(str_replace(':', '/', $ns));
-        $upload_dir = $media_root . '/' . $ns_dir;
-        if (!is_dir($upload_dir)) mkdir($upload_dir, 0777, true);
-
-        $clean_name = cleanID($filename);
-        $temp_name = 'temp_' . elog_temp_user_key() . '_' . time() . '_' . $clean_name;
-        $target_path = $upload_dir . '/' . $temp_name;
-
-        if (move_uploaded_file($_FILES['root_file']['tmp_name'], $target_path)) {
-            $media_id = $ns . ':' . $temp_name;
-            $url = ml($media_id);
-            echo json_encode(['success' => true, 'filename' => $filename, 'temp_name' => $temp_name, 'url' => $url]);
-        } else {
-            echo json_encode(['success' => false, 'error' => 'Upload failed']);
-        }
+        require_once DOKU_INC . 'inc/media.php';
+        $temp_name = 'temp_' . elog_temp_user_key() . '_' . time() . random_int(100000000, 999999999)
+            . random_int(100000000, 999999999) . '_' . str_replace(':', '_', cleanID($filename));
+        $result = media_save(['name' => $_FILES['root_file']['tmp_name']], $ns . ':' . $temp_name, false,
+            auth_quickaclcheck($ns . ':*'), 'copy_uploaded_file');
+        if (is_string($result)) {
+            echo json_encode(['success' => true, 'filename' => $filename, 'temp_name' => $temp_name,
+                'suffix' => elog_root_temp_suffix($temp_name), 'url' => ml($result, '', true, '&')]);
+        } else echo json_encode(['success' => false, 'error' => is_array($result) ? $result[0] : 'Upload failed']);
         exit;
     }
 }
@@ -1147,87 +1061,65 @@ function elog_handle_actions() {
  * Helper to handle image uploads
  */
 function elog_handle_image_upload($page_id, $log_num) {
-    global $conf;
+    require_once DOKU_INC . 'inc/media.php';
+    $ns = getNS($page_id);
     $stored = 0;
-    if (!empty($_FILES['log_images']['name'][0])) {
-        $media_root = $conf['mediadir'];
-        $ns = getNS($page_id);
-        $ns_dir = utf8_encodeFN(str_replace(':', '/', $ns));
-        $upload_dir = $media_root . '/' . $ns_dir;
-        if (!is_dir($upload_dir)) mkdir($upload_dir, 0777, true);
-
-        $count = count($_FILES['log_images']['name']);
-        for ($i = 0; $i < $count; $i++) {
-            if ($_FILES['log_images']['error'][$i] == 0) {
-                $tmp_name = $_FILES['log_images']['tmp_name'][$i];
-                $name = basename($_FILES['log_images']['name'][$i]);
-                $name = cleanID($name);
-
-                // Accept only images and ROOT files, and only types that this wiki knows
-                // (conf/mime.conf and mime.local.conf).
-                list($ext, $known_mime) = mimetype($name);
-                $is_allowed = ($known_mime !== false)
-                    && (strpos((string)$known_mime, 'image/') === 0 || preg_match('/\.root$/i', $name));
-                if ($name === '' || !$is_allowed) {
-                    msg('Attachment rejected (file type not allowed): ' . hsc($name), -1);
-                    continue;
-                }
-
-                $target_name = $log_num . '_' . time() . '_' . $i . '_' . $name;
-                $target_path = $upload_dir . '/' . $target_name;
-                if (!move_uploaded_file($tmp_name, $target_path)) continue;
-
-                // Record who added the file (visible in the media manager history).
-                clearstatcache(true, $target_path);
-                if (function_exists('addMediaLogEntry')) {
-                    addMediaLogEntry(time(), $ns . ':' . $target_name, DOKU_CHANGE_TYPE_CREATE, 'ELOG attachment of ' . $page_id, '', null, filesize($target_path));
-                }
-                $stored++;
-            }
+    foreach (($_FILES['log_images']['name'] ?? []) as $i => $original) {
+        if (($_FILES['log_images']['error'][$i] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) continue;
+        $name = str_replace(':', '_', cleanID(basename($original)));
+        [, $mime] = mimetype($name);
+        if (($_FILES['log_images']['error'][$i] ?? 1) !== UPLOAD_ERR_OK || !$mime ||
+            !(strpos($mime, 'image/') === 0 || preg_match('/\.root$/i', $name))) {
+            msg('Attachment rejected or upload failed: ' . hsc($original), -1); continue;
+        }
+        $id = $ns . ':' . $log_num . '_' . time() . '_' . random_int(100000000, 999999999)
+            . random_int(100000000, 999999999) . '_' . $name;
+        $result = media_save(['name' => $_FILES['log_images']['tmp_name'][$i]], $id, false,
+            auth_quickaclcheck($ns . ':*'), 'copy_uploaded_file');
+        if (is_string($result)) {
+            $stored++;
+        } else {
+            msg('Could not save attachment ' . hsc($id) . ': ' . hsc(is_array($result) ? $result[0] : 'upload failed'), -1);
         }
     }
     return $stored;
 }
 
-/**
- * Rename TEMP_ ROOT files to permanent names for a saved entry
- */
 function elog_rename_temp_root_files($page_id, $log_num) {
-    global $conf;
-    $media_root = $conf['mediadir'];
+    require_once DOKU_INC . 'inc/media.php';
     $ns = getNS($page_id);
-    $ns_dir = utf8_encodeFN(str_replace(':', '/', $ns));
-    $upload_dir = $media_root . '/' . $ns_dir;
-
-    if (!is_dir($upload_dir)) return;
-
-    // Only the temporary files that this form uploaded (listed in root_temp_files) and that
-    // carry the current user's key are attached. Other users' uploads are left alone.
     $listed = array_filter(array_map('trim', explode(',', (string)($_POST['root_temp_files'] ?? ''))));
-    $own_prefix = 'temp_' . elog_temp_user_key() . '_';
-    $index = 0;
     foreach (array_unique($listed) as $file) {
-        $file = basename($file);
-        if (strpos($file, $own_prefix) !== 0 || !preg_match('/\.root$/i', $file)) continue;
-        if (!is_file($upload_dir . '/' . $file)) continue;
-
-        // temp_{userkey}_{timestamp}_{cleanname}
-        $parts = explode('_', $file, 4);
-        $clean_name = isset($parts[3]) ? $parts[3] : $file;
-        $new_name = $log_num . '_' . time() . '_' . $index . '_' . $clean_name;
-        if (rename($upload_dir . '/' . $file, $upload_dir . '/' . $new_name)) {
-            if (function_exists('addMediaLogEntry')) {
-                addMediaLogEntry(time(), $ns . ':' . $new_name, DOKU_CHANGE_TYPE_CREATE, 'ELOG attachment of ' . $page_id, '', null, filesize($upload_dir . '/' . $new_name));
-            }
-            $index++;
+        $suffix = elog_root_temp_suffix($file);
+        $source = mediaFN($ns . ':' . $file);
+        if ($suffix !== '' && !is_file($source)) {
+            // Older versions wrote some non-ASCII filenames without DokuWiki encoding.
+            $legacy = dirname(mediaFN($ns . ':placeholder')) . '/' . $file;
+            if (is_file($legacy)) $source = $legacy;
+        }
+        if ($suffix === '' || !is_file($source)) {
+            msg('Could not save staged ROOT attachment: ' . hsc($file) . ' (invalid or missing).', -1);
+            continue;
+        }
+        $id = $ns . ':' . $log_num . '_' . $suffix;
+        $result = media_save(['name' => $source], $id, false, auth_quickaclcheck($ns . ':*'), 'copy');
+        if (is_string($result)) {
+            unlink($source);
+        } else {
+            msg('Could not save ROOT attachment ' . hsc($id) . ': ' . hsc(is_array($result) ? $result[0] : 'upload failed'), -1);
         }
     }
 
-    // Remove abandoned temporary uploads (forms that were never saved) after 7 days.
-    foreach (scandir($upload_dir) as $file) {
-        if (strpos($file, 'temp_') !== 0 || !preg_match('/\.root$/i', $file)) continue;
-        $path = $upload_dir . '/' . $file;
-        if (is_file($path) && filemtime($path) < time() - 7 * 86400) @unlink($path);
+    // Keep abandoned drafts for seven days, including drafts made before this upgrade.
+    $dir = dirname(mediaFN($ns . ':placeholder'));
+    if (is_dir($dir)) {
+        $expiry = time() - 7 * 86400;
+        foreach (new DirectoryIterator($dir) as $temp) {
+            if ($temp->isFile() && preg_match('/^temp_[a-f0-9]{10}_[0-9]+_.+\.root$/i', $temp->getFilename())
+                && $temp->getMTime() < $expiry) {
+                @unlink($temp->getPathname());
+            }
+        }
     }
 }
 
@@ -1249,33 +1141,21 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
         $page_title = "Edit Log Entry";
         $btn_text = "Save Changes";
         
-        // Target a dummy edit page
-        $target_ns = getNS($ID);
-        if (empty($target_ns)) $target_ns = $ID;
-        $action_id = $target_ns . ':edit_entry_submission';
         $do_action = 'edit_save';
     } else {
         $page_title = "Create New Log Entry";
         $btn_text = "Create Log";
         
-        $target_ns = $ns;
-        if (empty($target_ns)) $target_ns = getNS($ID);
-        if (empty($target_ns)) $target_ns = $ID;
-        $action_id = $target_ns . ':new_entry_submission'; 
         $do_action = 'newlog_save';
     }
     
-    $action_url = "?id=" . $action_id . "&do=" . $do_action;
+    $action_url = wl($ID);
 
     // Define standard types
     $types = ['General', 'Shift Summary', 'Maintenance', 'Error/Fault', 'Standard Run', 'Calibration', 'Test'];
     
     sort($categories);
     sort($tags);
-    
-    // Add EasyMDE CSS/JS
-    echo '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/easymde/dist/easymde.min.css">';
-    echo '<script src="https://cdn.jsdelivr.net/npm/easymde/dist/easymde.min.js"></script>';
     
     echo '<div class="card shadow-sm">';
     echo '<div class="card-header bg-primary text-white">' . hsc($page_title) . '</div>';
@@ -1284,6 +1164,9 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
     echo '<form action="'.$action_url.'" method="post" class="mt-3" enctype="multipart/form-data" id="log_form">';
     echo '<input type="hidden" name="do" value="' . $do_action . '" />';
     echo '<input type="hidden" name="real_id" value="' . $ID . '" />'; // Keep real ID for edit save
+    if ($mode == 'edit') {
+        echo '<input type="hidden" name="source_digest" value="' . hsc($data['source_digest']) . '" />';
+    }
     echo '<input type="hidden" name="sectok" value="'.getSecurityToken().'" />';
     $reply_to_val = $data['reply_to'] ?? '';
     echo '<input type="hidden" name="log_reply_to" value="' . hsc($reply_to_val) . '" />';
@@ -1292,7 +1175,7 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
         $parent_ns = $ns ?? getNS($ID);
         $parent_id = $parent_ns . ':' . $reply_to_val;
         $parent_subject = '';
-        if (page_exists($parent_id)) {
+        if (ctype_digit((string)$reply_to_val) && auth_quickaclcheck($parent_id) >= AUTH_READ && page_exists($parent_id)) {
             $parent_data = elog_get_entry_data($parent_id);
             $parent_subject = $parent_data['subject'];
         }
@@ -1309,6 +1192,7 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
     echo '<div class="col-md-6">';
     echo '<label for="log_type" class="form-label fw-bold">Type</label>';
     echo '<select class="form-select" id="log_type" name="log_type">';
+    if ($def_type !== '' && !in_array($def_type, $types, true)) $types[] = $def_type;
     foreach ($types as $t) {
         $sel = ($t == $def_type) ? 'selected' : '';
         echo '<option value="' . hsc($t) . '" '.$sel.'>' . hsc($t) . '</option>';
@@ -1320,13 +1204,12 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
     echo '<div class="col-md-6">';
     echo '<label for="log_category" class="form-label fw-bold">Category</label>';
     echo '<select class="form-select" id="log_category" name="log_category" onchange="toggleNewCategory(this)">';
-    $found_cat = false;
+    if ($def_cat !== '' && !in_array($def_cat, $categories, true)) $categories[] = $def_cat;
     $none_sel = empty($def_cat) ? 'selected' : '';
     echo '<option value="" '.$none_sel.'>-- None --</option>';
     foreach ($categories as $cat) {
          if (empty($cat)) continue;
          $sel = ($cat == $def_cat) ? 'selected' : '';
-         if ($sel) $found_cat = true;
          echo '<option value="' . hsc($cat) . '" '.$sel.'>' . hsc($cat) . '</option>';
     }
     echo '<option value="___new___">-- Add New --</option>';
@@ -1344,11 +1227,11 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
     
     // Tags (Chips UI)
     echo '<div class="mb-3 position-relative">';
-    echo '<label for="log_tags_visual" class="form-label fw-bold">Tags</label>';
+    echo '<label for="log_tags_input" class="form-label fw-bold">Tags</label>';
     echo '<div class="form-control p-2" id="tags_container" style="min-height: 38px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center;" onclick="document.getElementById(\'log_tags_input\').focus()">';
     echo '<input type="text" id="log_tags_input" style="border: none; outline: none; flex-grow: 1; min-width: 100px;" placeholder="Type tags here..." autocomplete="off">';
     echo '</div>';
-    echo '<input type="hidden" name="log_tags_input" id="log_tags_hidden" value="">';
+    echo '<input type="hidden" name="log_tags_input" id="log_tags_hidden" value="' . hsc($data['tags'] ?? '') . '">';
     
     // Suggestions
     echo '<div id="tags_suggestions" class="list-group position-absolute shadow-sm" style="display:none; z-index: 1000; width: 300px; max-height: 200px; overflow-y: auto;"></div>';
@@ -1357,7 +1240,7 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
     echo '<small class="text-muted">Available Tags (click to add):</small><br>';
     echo '<div id="available_tags_list">';
     foreach ($tags as $tag) {
-        echo '<span class="badge bg-light text-dark border me-1 tag-suggestion" style="cursor:pointer;" onclick="addTag(\'' . hsc($tag) . '\')">' . hsc($tag) . '</span>';
+        echo '<span class="badge bg-light text-dark border me-1 tag-suggestion" style="cursor:pointer;" data-tag="' . hsc($tag) . '" onclick="addTag(this.dataset.tag)">' . hsc($tag) . '</span>';
     }
     echo '</div>';
     echo '</div>';
@@ -1371,7 +1254,7 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
         echo '<label class="form-label fw-bold">Current Images</label>';
         elog_render_attachments($ID, $INFO['isadmin']); 
         if ($INFO['isadmin']) {
-             echo '<div class="mt-2 text-warning small"><i class="bi bi-exclamation-triangle"></i> Checked images will be permanently deleted upon saving.</div>';
+             echo '<div class="mt-2 text-warning small"><i class="bi bi-exclamation-triangle"></i> Checked attachments will be removed when you save.</div>';
         }
         echo '</div>';
     }
@@ -1412,8 +1295,9 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
         }
     </style>';
 
+    $can_upload = elog_can_upload($ns);
     // Images Drop Zone
-    echo '<div class="mb-3">';
+    echo '<div class="mb-3"' . ($can_upload ? '' : ' hidden') . '>';
     echo '<label class="form-label fw-bold">Add Images' . ($mode=='edit'?' (Append)':'') . '</label>';
     
     // The actual input (hidden)
@@ -1435,7 +1319,7 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
     echo '<label class="form-label fw-bold">ROOT File Plots</label>';
 
     // Upload ROOT File button + hidden input
-    echo '<div class="mb-2">';
+    echo '<div class="mb-2"' . ($can_upload ? '' : ' hidden') . '>';
     echo '<input type="file" class="d-none" id="root_file_input" accept=".root">';
     echo '<button type="button" class="btn btn-sm btn-outline-success" id="root_upload_btn" onclick="document.getElementById(\'root_file_input\').click();">';
     echo '<span>📊</span> Upload ROOT File</button>';
@@ -1462,40 +1346,34 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
     echo '<input type="hidden" name="root_temp_files" id="root_temp_files_hidden" value="">';
     echo '</div>';
 
-    // Content (Markdown Editor)
-    echo '<div class="mb-3">';
-    echo '<label for="log_content" class="form-label fw-bold">Content</label>';
-    echo '<textarea class="form-control" id="log_content" name="log_content" rows="10" placeholder="Write your log here...">' . hsc($content) . '</textarea>';
+    echo '<div class="mb-3" id="elog_editor">';
+    echo '<label for="wiki__text" class="form-label fw-bold">Content</label>';
+    echo '<div id="tool__bar" class="tool__bar"></div>';
+    echo '<textarea class="form-control" id="wiki__text" name="log_content" rows="10" placeholder="Write your log here...">' . hsc($content) . '</textarea>';
+    echo '<button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="elog_preview_button">Preview</button>';
+    echo '<div id="elog_preview" class="mt-2" aria-live="polite"></div>';
     echo '</div>';
-    
+
     echo '<div class="d-flex justify-content-between">';
     echo '<a href="' . wl($ID) . '" class="btn btn-secondary" onclick="window.onbeforeunload = null;">Cancel</a>';
-    echo '<button type="submit" class="btn btn-primary" onclick="prepareSubmission()">' . $btn_text . '</button>';
+    echo '<button type="submit" class="btn btn-primary">' . $btn_text . '</button>';
     echo '</div>';
     
     echo '</form>';
     echo '</div></div>';
     
-    // JSON & Init
-    $json_tags = json_encode($tags);
-    
-    // Initial Tags
-    $current_tags_js = '[]';
-    if (!empty($data['tags'])) {
-         $t_arr = explode(',', $data['tags']);
-         $t_arr = array_map('trim', $t_arr);
-         // Filter empty
-         $t_arr = array_values(array_filter($t_arr));
-         $current_tags_js = json_encode($t_arr);
-    }
+    echo '<script type="application/json" id="elog_form_data">' . json_encode([
+        'tags' => array_values($tags),
+        'rootPlots' => elog_parse_root_plots($data['root_plots'] ?? ''),
+        'namespace' => $ns,
+        'uploadUrl' => wl($ID, ['do' => 'upload_root_temp'], false, '&'),
+        'jsrootUrl' => elog_jsroot_url(),
+    ], JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) . '</script>';
 
-    // JS init values (JSON-encoded for safe embedding in <script>).
-    $root_ns_js = json_encode($ns ?? getNS($ID));
-    $sectok_js = json_encode(getSecurityToken());
-
-    echo <<<EOT
+    echo <<<'EOT'
 <script>
-        // --- EasyMDE & Form Logic ---
+        var formConfig = JSON.parse(document.getElementById("elog_form_data").textContent);
+        // Track unsaved changes, including changes made with the toolbar.
         var isDirty = false;
         document.getElementById("log_form").addEventListener("change", function() { isDirty = true; });
         document.getElementById("log_form").addEventListener("input", function() { isDirty = true; });
@@ -1504,27 +1382,35 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
             if (isDirty) return "Unsaved changes. Leave?";
         };
 
-        window.easyMDE_editor = new EasyMDE({ 
-            element: document.getElementById("log_content"),
-            spellChecker: false,
-            forceSync: true,
-            autosave: { enabled: false }, 
-            status: false,
-            toolbar: ["bold", "italic", "heading", "|", "quote", "unordered-list", "ordered-list", "|", "link", "image", "|", "preview", "side-by-side", "fullscreen"]
-        });
-        
-        window.easyMDE_editor.codemirror.on("change", function(){ isDirty = true; });
-
-        window.prepareSubmission = function() {
-            if (window.easyMDE_editor) {
-                document.getElementById("log_content").value = window.easyMDE_editor.value();
+        var bodyInput = document.getElementById("wiki__text");
+        var previewButton = document.getElementById("elog_preview_button");
+        previewButton.addEventListener("click", async function() {
+            var preview = document.getElementById("elog_preview");
+            var params = new URLSearchParams({
+                do: "elog_preview", sectok: document.querySelector("#log_form [name=sectok]").value,
+                log_content: bodyInput.value
+            });
+            previewButton.disabled = true;
+            try {
+                var response = await fetch(document.getElementById("log_form").action, {method: "POST", body: params});
+                if (!response.ok) throw new Error("HTTP " + response.status);
+                preview.innerHTML = await response.text();
+            } catch (error) {
+                preview.textContent = "Could not preview this entry: " + error.message;
+            } finally {
+                previewButton.disabled = false;
             }
-            window.onbeforeunload = null;
+        });
+
+        var pendingRootUploads = 0;
+        document.getElementById("log_form").addEventListener("submit", function(event) {
+            if (pendingRootUploads) {
+                event.preventDefault();
+                document.getElementById("root_upload_status").textContent = "Wait for the ROOT upload to finish, then save.";
+                return;
+            }
+            tagInput.value.split(",").forEach(addTag);
             isDirty = false;
-        };
-        
-        document.getElementById("log_form").addEventListener("submit", function() {
-            window.prepareSubmission();
         });
 
         function toggleNewCategory(select) {
@@ -1538,16 +1424,24 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
         }
         
         // --- Tags Logic ---
-        var existingTags = {$json_tags};
-        var currentTags = {$current_tags_js};
+        var existingTags = formConfig.tags;
         var tagInput = document.getElementById("log_tags_input");
         var tagsContainer = document.getElementById("tags_container");
         var hiddenInput = document.getElementById("log_tags_hidden");
+        var currentTags = hiddenInput.value.split(",").map(function(t) { return t.trim(); }).filter(Boolean);
         var suggestionsBox = document.getElementById("tags_suggestions");
+
+        function removeButton(label, onClick) {
+            var button = document.createElement("button");
+            button.type = "button";
+            button.className = "btn-close btn-close-white ms-1";
+            button.setAttribute("aria-label", label);
+            button.addEventListener("click", onClick);
+            return button;
+        }
         
         function updateHiddenInput() {
             hiddenInput.value = currentTags.join(", ");
-            isDirty = true;
         }
         function renderChips() {
             var chips = tagsContainer.querySelectorAll(".tag-chip");
@@ -1556,7 +1450,8 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
                 var chip = document.createElement("span");
                 chip.className = "tag-chip badge bg-primary me-1 d-flex align-items-center";
                 chip.style.fontSize = "0.9em";
-                chip.innerHTML = tag + " <span style=\'cursor:pointer; margin-left:5px; font-weight:bold;\' onclick=\'removeTag(\"" + tag + "\")\'>&times;</span>";
+                chip.textContent = tag;
+                chip.appendChild(removeButton("Remove tag " + tag, function() { removeTag(tag); }));
                 tagsContainer.insertBefore(chip, tagInput);
             });
             updateHiddenInput(); 
@@ -1564,10 +1459,11 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
         function addTag(tag) {
             tag = tag.trim(); if (!tag) return;
             if (currentTags.includes(tag)) { tagInput.value = ""; return; }
-            currentTags.push(tag); renderChips();
+            currentTags.push(tag); renderChips(); isDirty = true;
             tagInput.value = ""; suggestionsBox.style.display = "none";
         }
         window.removeTag = function(tag) {
+            isDirty = true;
             currentTags = currentTags.filter(function(t) { return t !== tag; });
             renderChips();
         };
@@ -1604,7 +1500,11 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
         var dropZone = document.getElementById("drop_zone");
         var fileInput = document.getElementById("log_images");
         var previewList = document.getElementById("file_preview_list");
-        var dt = new DataTransfer(); // Holds the files
+        var dt = typeof DataTransfer === "function" ? new DataTransfer() : null;
+        if (!dt) {
+            fileInput.classList.remove("d-none");
+            dropZone.hidden = true;
+        }
         
         // Handle Click
         dropZone.addEventListener("click", function() {
@@ -1613,6 +1513,7 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
         
         // Handle File Select (via Click)
         fileInput.addEventListener("change", function() {
+            if (!dt) return;
             for (var i = 0; i < this.files.length; i++) {
                 dt.items.add(this.files[i]);
             }
@@ -1686,7 +1587,7 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
                 // Name & Size
                 var info = document.createElement("div");
                 info.style.flexGrow = "1";
-                info.innerHTML = "<strong>" + file.name + "</strong> <small class=\'text-muted\'>(" + (file.size/1024).toFixed(1) + " KB)</small>";
+                info.textContent = file.name + " (" + (file.size / 1024).toFixed(1) + " KB)";
                 div.appendChild(info);
 
                 // Remove Button
@@ -1708,19 +1609,11 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
         }
 
         // --- ROOT File Browser Logic ---
-        var rootSelectedPlots = [];
-        var rootFileMap = {}; // Maps filename -> {tempName, url}
-        var rootNs = {$root_ns_js};
+        var rootSelectedPlots = formConfig.rootPlots;
+        var rootNs = formConfig.namespace;
 
         // Initialize from existing data (edit mode)
-        var existingRootPlots = document.getElementById('root_plots_hidden').value;
-        if (existingRootPlots.trim()) {
-            existingRootPlots.split(',').forEach(function(p) {
-                p = p.trim();
-                if (p) rootSelectedPlots.push(p);
-            });
-            renderSelectedPlots();
-        }
+        if (rootSelectedPlots.length) renderSelectedPlots();
 
         document.getElementById('root_file_input').addEventListener('change', function() {
             var file = this.files[0];
@@ -1733,10 +1626,11 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
             var formData = new FormData();
             formData.append('root_file', file);
             formData.append('ns', rootNs);
-            formData.append('sectok', {$sectok_js});
+            formData.append('sectok', document.querySelector('#log_form [name=sectok]').value);
 
             // Determine upload URL
-            var uploadUrl = window.location.pathname + '?do=upload_root_temp';
+            var uploadUrl = formConfig.uploadUrl;
+            pendingRootUploads++;
 
             fetch(uploadUrl, {
                 method: 'POST',
@@ -1747,12 +1641,12 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
                 if (data.success) {
                     statusEl.textContent = file.name + ' uploaded.';
                     statusEl.className = 'ms-2 small text-success';
-                    rootFileMap[file.name] = {tempName: data.temp_name, url: data.url};
+                    isDirty = true;
                     var tempListEl = document.getElementById('root_temp_files_hidden');
                     tempListEl.value = tempListEl.value ? (tempListEl.value + ',' + data.temp_name) : data.temp_name;
 
                     // Load JSROOT and browse the file
-                    loadJSROOTAndBrowse(file.name, data.url);
+                    loadJSROOTAndBrowse(file.name, data.url, data.suffix);
                 } else {
                     statusEl.textContent = 'Error: ' + (data.error || 'Upload failed');
                     statusEl.className = 'ms-2 small text-danger';
@@ -1761,13 +1655,13 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
             .catch(function(err) {
                 statusEl.textContent = 'Upload error: ' + err.message;
                 statusEl.className = 'ms-2 small text-danger';
-            });
+            }).finally(function() { pendingRootUploads--; });
 
             // Reset input so same file can be re-selected
             this.value = '';
         });
 
-        function loadJSROOTAndBrowse(filename, url) {
+        function loadJSROOTAndBrowse(filename, url, suffix) {
             var browserCard = document.getElementById('root_browser_card');
             var filenameEl = document.getElementById('root_browser_filename');
             var treeView = document.getElementById('root_tree_view');
@@ -1778,18 +1672,18 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
 
             // Load JSROOT if not loaded (use ES module for zstd support)
             if (typeof JSROOT === 'undefined') {
-                import('https://root.cern/js/7.8.0/modules/main.mjs').then(function(module) {
+                import(formConfig.jsrootUrl).then(function(module) {
                     window.JSROOT = module;
-                    browseRootFile(filename, url, treeView);
+                    browseRootFile(filename, url, treeView, suffix);
                 }).catch(function(err) {
-                    treeView.innerHTML = '<div class="alert alert-danger py-1 small">Failed to load JSROOT library: ' + err + '</div>';
+                    treeView.textContent = 'Failed to load JSROOT library: ' + err;
                 });
             } else {
-                browseRootFile(filename, url, treeView);
+                browseRootFile(filename, url, treeView, suffix);
             }
         }
 
-        function browseRootFile(filename, url, treeView) {
+        function browseRootFile(filename, url, treeView, suffix) {
             treeView.innerHTML = '<div class="text-center py-3"><div class="spinner-border spinner-border-sm text-primary"></div> Reading ROOT file...</div>';
 
             // Fetch entire file as ArrayBuffer to avoid multi-range request issues
@@ -1801,9 +1695,9 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
             }).then(function(file) {
                 treeView.innerHTML = '';
                 var keys = file.fKeys || [];
-                renderKeys(file, keys, '', filename, treeView, 0);
+                renderKeys(file, keys, '', suffix, treeView, 0);
             }).catch(function(err) {
-                treeView.innerHTML = '<div class="alert alert-danger py-1 small">Error reading file: ' + err + '</div>';
+                treeView.textContent = 'Error reading file: ' + err;
             });
         }
 
@@ -1827,7 +1721,7 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
 
         function renderKeys(file, keys, basePath, rootFilename, container, depth) {
             if (!keys || keys.length === 0) {
-                container.innerHTML += '<div class="text-muted small py-1" style="padding-left:' + (depth*16) + 'px;">(empty)</div>';
+                container.insertAdjacentHTML('beforeend', '<div class="text-muted small py-1" style="padding-left:' + (depth*16) + 'px;">(empty)</div>');
                 return;
             }
 
@@ -1845,7 +1739,7 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
                     var childContainer = document.createElement('div');
                     childContainer.style.display = 'none';
 
-                    div.innerHTML = '<span class="text-muted" style="cursor:pointer;">📁 <strong>' + keyName + '</strong></span>';
+                    div.textContent = '📁 ' + keyName;
                     div.style.cursor = 'pointer';
                     div.onclick = function(e) {
                         e.stopPropagation();
@@ -1859,7 +1753,7 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
                                 var subKeys = dirObj.fKeys || [];
                                 renderKeys(file, subKeys, fullPath, rootFilename, childContainer, depth + 1);
                             }).catch(function(err) {
-                                childContainer.innerHTML = '<div class="text-danger small">Error: ' + err + '</div>';
+                                childContainer.textContent = 'Error: ' + err;
                             });
                         } else {
                             childContainer.style.display = childContainer.style.display === 'none' ? 'block' : 'none';
@@ -1870,33 +1764,42 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
                     container.appendChild(childContainer);
                 } else if (isPlottable(keyClass)) {
                     // Plottable object
-                    var plotKey = rootFilename + ':' + fullPath;
-                    var isSelected = rootSelectedPlots.indexOf(plotKey) !== -1;
+                    var plotKey = {suffix: rootFilename, path: fullPath};
+                    var isSelected = rootPlotIndex(plotKey) !== -1;
 
-                    div.innerHTML = '<span style="cursor:pointer;" class="' + (isSelected ? 'text-success fw-bold' : 'text-primary') + '">📈 ' + keyName + ' <small class="text-muted">(' + (keyClass || '?') + ')</small>' + (isSelected ? ' ✓' : '') + '</span>';
+                    var span = document.createElement('span');
+                    var plotLabel = '📈 ' + keyName + ' (' + keyClass + ')';
+                    span.className = isSelected ? 'text-success fw-bold' : 'text-primary';
+                    span.textContent = plotLabel + (isSelected ? ' ✓' : '');
+                    div.appendChild(span);
                     div.style.cursor = 'pointer';
                     div.onclick = function(e) {
                         e.stopPropagation();
                         togglePlotSelection(plotKey);
                         // Update display
-                        var span = div.querySelector('span');
-                        var sel = rootSelectedPlots.indexOf(plotKey) !== -1;
+                        var sel = rootPlotIndex(plotKey) !== -1;
                         span.className = sel ? 'text-success fw-bold' : 'text-primary';
                         span.style.cursor = 'pointer';
-                        span.innerHTML = '📈 ' + keyName + ' <small class="text-muted">(' + (keyClass || '?') + ')</small>' + (sel ? ' ✓' : '');
+                        span.textContent = plotLabel + (sel ? ' ✓' : '');
                     };
 
                     container.appendChild(div);
                 } else {
                     // Other object type - show but not clickable
-                    div.innerHTML = '<span class="text-muted">⬜ ' + keyName + ' <small>(' + (keyClass || '?') + ')</small></span>';
+                    div.textContent = '⬜ ' + keyName + ' (' + (keyClass || '?') + ')';
                     container.appendChild(div);
                 }
             });
         }
 
+        function rootPlotIndex(plotKey) {
+            return rootSelectedPlots.findIndex(function(item) {
+                return typeof item === 'object' && item !== null && item.suffix === plotKey.suffix && item.path === plotKey.path;
+            });
+        }
+
         function togglePlotSelection(plotKey) {
-            var idx = rootSelectedPlots.indexOf(plotKey);
+            var idx = rootPlotIndex(plotKey);
             if (idx === -1) {
                 rootSelectedPlots.push(plotKey);
             } else {
@@ -1908,7 +1811,7 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
         }
 
         function updateRootPlotsHidden() {
-            document.getElementById('root_plots_hidden').value = rootSelectedPlots.join(', ');
+            document.getElementById('root_plots_hidden').value = 'json:' + JSON.stringify(rootSelectedPlots);
         }
 
         function renderSelectedPlots() {
@@ -1926,7 +1829,9 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
                 var badge = document.createElement('span');
                 badge.className = 'badge bg-success me-1 mb-1';
                 badge.style.fontSize = '0.8em';
-                badge.innerHTML = plotKey + ' <span style="cursor:pointer;margin-left:4px;" onclick="removeRootPlot(' + i + ')">&times;</span>';
+                var plotLabel = typeof plotKey === 'string' ? plotKey : plotKey.suffix + ':' + plotKey.path;
+                badge.textContent = plotLabel;
+                badge.appendChild(removeButton("Remove plot " + plotLabel, function() { removeRootPlot(i); }));
                 container.appendChild(badge);
             });
         }
@@ -1940,10 +1845,6 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
 
     </script>
 EOT;
-}
-
-function elog_render_newlog_form($ns, $categories, $tags) {
-    elog_render_log_form($ns, $categories, $tags, 'new');
 }
 
 /**
@@ -1975,209 +1876,110 @@ function elog_render_attach_form($id) {
     echo '</div></div>';
 }
 
-/**
- * Render attachments (images) for a specific log entry
- */
+/** Return logical attachment names grouped by entry, scanning each namespace once. */
+function elog_attachment_files($ns) {
+    global $conf;
+    static $cache = [];
+    if (isset($cache[$ns])) return $cache[$ns];
+
+    $files = [];
+    $dir = $conf['mediadir'] . '/' . utf8_encodeFN(str_replace(':', '/', $ns));
+    if (is_dir($dir)) {
+        foreach (scandir($dir) as $disk_name) {
+            if (!is_file($dir . '/' . $disk_name)) continue;
+            $name = utf8_decodeFN($disk_name);
+            if (!preg_match('/^([0-9]+)_/', $name, $match)) continue;
+            $files[$match[1]][] = ['name' => $name, 'mtime' => filemtime($dir . '/' . $disk_name)];
+        }
+    }
+    return $cache[$ns] = $files;
+}
+
+function elog_is_image_attachment($name) {
+    list(, $mime) = mimetype($name);
+    return $mime !== false && strpos($mime, 'image/') === 0;
+}
+
+function elog_entry_is_readable($id) {
+    return page_exists($id) && auth_quickaclcheck($id) >= AUTH_READ;
+}
+
+/** Render attachments for an entry. */
 function elog_render_attachments($id, $allow_delete = false) {
-    global $conf;
-    
-    $id_parts = explode(':', $id);
-    $ns = implode(':', array_slice($id_parts, 0, -1));
-    $page_name = end($id_parts); // e.g. "100"
-    
-    if (empty($ns)) return;
-    
-    $media_root = $conf['mediadir'];
-    $ns_dir = utf8_encodeFN(str_replace(':', '/', $ns));
-    $upload_dir = $media_root . '/' . $ns_dir;
-    
-    if (!is_dir($upload_dir)) return;
-    
-    $files = scandir($upload_dir);
-    $images = [];
-    
-    // Find files specifically for this page ID: "100_..."
-    $prefix = $page_name . '_';
-    $len = strlen($prefix);
-    
+    $ns = getNS($id);
+    if (!$ns || !elog_entry_is_readable($id)) return;
+    $files = elog_attachment_files($ns)[noNS($id)] ?? [];
+    if (!$files) return;
+
+    echo '<div class="mt-4"><h5 class="border-bottom pb-2 mb-3">Attachments</h5><div class="d-flex flex-column gap-4">';
     foreach ($files as $file) {
-        if ($file == '.' || $file == '..') continue;
-        if (substr($file, 0, $len) === $prefix) {
-            $images[] = $file;
+        $name = $file['name'];
+        $url = ml($ns . ':' . $name);
+        echo '<div class="card shadow-sm"><div class="card-body p-2 text-center bg-light">';
+        if (elog_is_image_attachment($name)) {
+            echo '<a href="' . $url . '" target="_blank"><img src="' . $url . '" alt="' . hsc($name) . '" class="img-fluid rounded"></a>';
+        } else {
+            echo '<a href="' . $url . '" class="btn btn-sm btn-outline-primary" download>Download ' . hsc($name) . '</a>';
         }
-    }
-    
-    if (!empty($images)) {
-        echo '<div class="mt-4">';
-        echo '<h5 class="border-bottom pb-2 mb-3">Attachments</h5>';
-        echo '<div class="d-flex flex-column gap-4">';
-        foreach ($images as $img) {
-            // Construct URL. DokuWiki fetch.php?media=ns:filename
-            $media_id = $ns . ':' . $img;
-            // Use full URL for source to ensure best quality, rely on CSS for resizing
-            $full_url = ml($media_id);
-
-            // Check file extension
-            $ext = strtolower(pathinfo($img, PATHINFO_EXTENSION));
-            $is_root_file = ($ext === 'root');
-
-            echo '<div class="card shadow-sm">';
-
-            if ($is_root_file) {
-                // Render ROOT file as download card
-                echo '<div class="card-body p-3 text-center bg-light">';
-                echo '<div style="font-size:3rem;">📊</div>';
-                echo '<div class="mt-2"><strong>' . hsc($img) . '</strong></div>';
-                echo '<a href="' . $full_url . '" class="btn btn-sm btn-outline-primary mt-2" download>Download ROOT File</a>';
-                echo '</div>';
-            } else {
-                // Render image
-                echo '<div class="card-body p-2 text-center bg-light">';
-
-                // Image linked to raw file
-                echo '<a href="' . $full_url . '" target="_blank">';
-                // img-fluid class in Bootstrap provides max-width: 100%; height: auto;
-                echo '<img src="' . $full_url . '" alt="' . hsc($img) . '" class="img-fluid rounded">';
-                echo '</a>';
-
-                echo '</div>';
-            }
-
-            // Footer with Filename Link & Delete
-            echo '<div class="card-footer bg-white d-flex justify-content-between align-items-center">';
-            echo '<div class="text-truncate" style="max-width: 70%;"><a href="' . $full_url . '" target="_blank" title="'.hsc($img).'">' . hsc($img) . '</a></div>';
-
-            if ($allow_delete) {
-                $chk_id = 'del_'.md5($img);
-                echo '<div class="form-check form-switch m-0" title="Delete Image?">';
-                echo '<input class="form-check-input" type="checkbox" name="delete_images[]" value="'.hsc($img).'" id="'.$chk_id.'" onchange="this.closest(\'.card\').style.opacity = this.checked ? \'0.4\' : \'1\'; this.closest(\'.card\').style.filter = this.checked ? \'grayscale(100%)\' : \'none\';">';
-                echo '<label class="form-check-label text-danger" for="'.$chk_id.'"><i class="bi bi-trash"></i></label>';
-                echo '</div>';
-            }
-            echo '</div>';
-            echo '</div>';
+        echo '</div><div class="card-footer bg-white d-flex justify-content-between align-items-center">';
+        echo '<div class="text-truncate" style="max-width: 70%;"><a href="' . $url . '" target="_blank">' . hsc($name) . '</a></div>';
+        if ($allow_delete) {
+            $check_id = 'del_' . md5($name);
+            echo '<div class="form-check form-switch m-0" title="Delete attachment?">';
+            echo '<input class="form-check-input" type="checkbox" name="delete_images[]" value="' . hsc($name) . '" id="' . $check_id . '">';
+            echo '<label class="form-check-label text-danger" for="' . $check_id . '"><i class="bi bi-trash"></i></label></div>';
         }
-        echo '</div>';
-        echo '</div>';
+        echo '</div></div>';
     }
+    echo '</div></div>';
 }
 
-/**
- * Render attached images inline (compact, for Full mode in list view)
- */
+/** Render image attachments inline. */
 function elog_render_attachments_inline($id) {
-    global $conf;
-
-    $id_parts = explode(':', $id);
-    $ns = implode(':', array_slice($id_parts, 0, -1));
-    $page_name = end($id_parts);
-
-    if (empty($ns)) return;
-
-    $media_root = $conf['mediadir'];
-    $ns_dir = utf8_encodeFN(str_replace(':', '/', $ns));
-    $upload_dir = $media_root . '/' . $ns_dir;
-
-    if (!is_dir($upload_dir)) return;
-
-    $files = scandir($upload_dir);
-    $images = [];
-    $prefix = $page_name . '_';
-    $len = strlen($prefix);
-
+    $ns = getNS($id);
+    if (!$ns || !elog_entry_is_readable($id)) return;
+    $files = array_filter(elog_attachment_files($ns)[noNS($id)] ?? [], function($file) {
+        return elog_is_image_attachment($file['name']);
+    });
+    if (!$files) return;
+    echo '<div class="mt-3 pt-3 border-top"><div class="row row-cols-2 row-cols-md-3 row-cols-lg-4 g-2">';
     foreach ($files as $file) {
-        if ($file == '.' || $file == '..') continue;
-        if (substr($file, 0, $len) === $prefix) {
-            $images[] = $file;
-        }
+        $name = $file['name'];
+        $media_id = $ns . ':' . $name;
+        echo '<div class="col"><a href="' . ml($media_id) . '" target="_blank">';
+        echo '<img src="' . ml($media_id, ['w' => 300, 'h' => 300]) . '" alt="' . hsc($name) . '" class="img-fluid rounded shadow-sm" style="width:100%; height:120px; object-fit:cover;"></a></div>';
     }
-
-    if (empty($images)) return;
-
-    echo '<div class="mt-3 pt-3 border-top">';
-    echo '<div class="row row-cols-2 row-cols-md-3 row-cols-lg-4 g-2">';
-    foreach ($images as $img) {
-        // Skip .root files in inline view (no thumbnails)
-        $ext = strtolower(pathinfo($img, PATHINFO_EXTENSION));
-        if ($ext === 'root') continue;
-
-        $media_id = $ns . ':' . $img;
-        $thumb_url = ml($media_id, ['w' => 300, 'h' => 300]);
-        $full_url = ml($media_id);
-
-        echo '<div class="col">';
-        echo '<a href="' . $full_url . '" target="_blank">';
-        echo '<img src="' . $thumb_url . '" alt="' . hsc($img) . '" class="img-fluid rounded shadow-sm" style="width:100%; height:120px; object-fit:cover;">';
-        echo '</a>';
-        echo '</div>';
-    }
-    echo '</div>';
-    echo '</div>';
+    echo '</div></div>';
 }
 
-/**
- * Render a gallery of all images in the current namespace
- */
+/** Render a gallery of images belonging to readable, existing entries. */
 function elog_render_gallery($ns) {
-    global $conf;
-    
-    if (empty($ns)) return;
-    
-    $media_root = $conf['mediadir'];
-    $ns_dir = utf8_encodeFN(str_replace(':', '/', $ns));
-    $upload_dir = $media_root . '/' . $ns_dir;
-    
-    if (!is_dir($upload_dir)) {
+    if (!$ns) return;
+    $images = [];
+    foreach (elog_attachment_files($ns) as $number => $files) {
+        $id = $ns . ':' . $number;
+        if (!elog_entry_is_readable($id)) continue;
+        foreach ($files as $file) {
+            if (elog_is_image_attachment($file['name'])) {
+                $file['id'] = $id;
+                $file['number'] = $number;
+                $images[] = $file;
+            }
+        }
+    }
+    usort($images, function($a, $b) { return $b['mtime'] <=> $a['mtime']; });
+    if (!$images) {
         echo '<div class="alert alert-info">No images found in this logbook.</div>';
         return;
     }
-    
-    $files = scandir($upload_dir);
-    $images = [];
-    
-    foreach ($files as $file) {
-        if ($file == '.' || $file == '..') continue;
-        // Check extension
-        $ext = strtolower(substr(strrchr($file, '.'), 1));
-        if (in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'webp'])) {
-            $images[] = $file;
-        }
-    }
-    
-    // Sort by filemtime desc (newest first)
-    usort($images, function($a, $b) use ($upload_dir) {
-        return filemtime($upload_dir . '/' . $b) - filemtime($upload_dir . '/' . $a);
-    });
-    
     echo '<div class="row row-cols-2 row-cols-sm-3 row-cols-md-4 row-cols-lg-6 g-3">';
-    
-    foreach ($images as $img) {
-        // Parse ID from filename: "123_filename.jpg"
-        $parts = explode('_', $img, 2);
-        if (count($parts) < 2 || !is_numeric($parts[0])) continue; // Skip if not matching format
-        
-        $page_id_num = $parts[0];
-        $page_id = $ns . ':' . $page_id_num;
-        
-        $media_id = $ns . ':' . $img;
-        $src = ml($media_id, ['w' => 300, 'h' => 300]); // Larger thumbnail
-        
-        echo '<div class="col">';
-        echo '<div class="card h-100 shadow-sm">';
-        echo '<a href="' . wl($page_id) . '">';
-        echo '<img src="' . $src . '" class="card-img-top" alt="' . hsc($img) . '" style="height: 150px; object-fit: cover;">';
-        echo '</a>';
-        echo '<div class="card-footer p-1 text-center small">';
-        echo '<a href="' . wl($page_id) . '" class="text-decoration-none">Log #' . $page_id_num . '</a>';
-        echo '</div>';
-        echo '</div>';
-        echo '</div>';
+    foreach ($images as $image) {
+        $src = ml($ns . ':' . $image['name'], ['w' => 300, 'h' => 300]);
+        echo '<div class="col"><div class="card h-100 shadow-sm"><a href="' . wl($image['id']) . '">';
+        echo '<img src="' . $src . '" class="card-img-top" alt="' . hsc($image['name']) . '" style="height:150px; object-fit:cover;"></a>';
+        echo '<div class="card-footer p-1 text-center small"><a href="' . wl($image['id']) . '" class="text-decoration-none">Log #' . hsc($image['number']) . '</a></div></div></div>';
     }
     echo '</div>';
-    
-    if (empty($images)) {
-        echo '<div class="alert alert-info">No images found in this logbook.</div>';
-    }
 }
 
 /**
@@ -2204,18 +2006,17 @@ function elog_get_logbooks() {
             if (in_array($file, ['wiki', 'playground', 'help', 'archive'])) continue;
             
             // ACL Check: Skip if user doesn't have READ permission on this namespace
-            if (auth_quickaclcheck($file . ':*') < AUTH_READ) continue;
+            $book = utf8_decodeFN($file);
+            if (auth_quickaclcheck($book . ':' . $conf['start']) < AUTH_READ) continue;
+            if (auth_quickaclcheck($book . ':*') < AUTH_READ) continue;
             
-            // Check if it's a valid logbook (e.g. valid name pattern?)
-            // For now, accept all other directories
-            
-            $logbooks[] = $file;
+            $logbooks[] = $book;
         }
     }
     
     // Sort by modification time (most recent first)
     usort($logbooks, function($a, $b) use ($dir) {
-        return filemtime($dir . '/' . $b) - filemtime($dir . '/' . $a);
+        return filemtime($dir . '/' . utf8_encodeFN($b)) <=> filemtime($dir . '/' . utf8_encodeFN($a));
     });
     
     $cache = $logbooks;
@@ -2233,11 +2034,36 @@ function elog_handle_delete_page() {
     
     $do = $_REQUEST['do'] ?? '';
     if ($do == 'delete_page') {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') return;
         if (!checkSecurityToken()) return;
         
-        // Delete by saving empty content
-        saveWikiText($ID, '', 'Deleted by Admin');
-        
+        global $conf;
+        $lock_path = $conf['lockdir'] . '/elog-edit-' . hash('sha256', $ID) . '.lock';
+        $lock = @fopen($lock_path, 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            if ($lock !== false) fclose($lock);
+            msg('Could not lock the page for deletion.', -1);
+            return;
+        }
+        try {
+            clearstatcache();
+            $current = page_exists($ID) ? rawWiki($ID) : null;
+            $digest = $_POST['source_digest'] ?? '';
+            if ($current === null || !is_string($digest) || !hash_equals(hash('sha256', $current), $digest)) {
+                msg('This page changed since you opened it. Review the current page before deleting.', -1);
+                return;
+            }
+            saveWikiText($ID, '', 'Deleted by Admin');
+            clearstatcache();
+            if (page_exists($ID)) {
+                msg("Could not delete page '$ID'.", -1);
+                return;
+            }
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+
         msg("Page '$ID' deleted.", 1);
         
         // Redirect logic
@@ -2253,7 +2079,7 @@ function elog_handle_delete_page() {
 }
 
 /**
- * Handle Logbook Administration (Add/Delete)
+ * Handle Logbook Administration (Add)
  */
 function elog_handle_logbook_admin() {
     global $conf, $INFO, $ID;
@@ -2264,13 +2090,22 @@ function elog_handle_logbook_admin() {
     $do = $_REQUEST['do'] ?? '';
     
     if ($do == 'add_logbook') {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') return;
         if (!checkSecurityToken()) return;
         
-        $name = trim($_REQUEST['new_logbook_name'] ?? '');
+        $name = trim($_POST['new_logbook_name'] ?? '');
+        if (strpbrk($name, ':;/') !== false) {
+            msg('Logbook names cannot contain namespace separators.', -1);
+            return;
+        }
         $name = cleanID($name);
         
         if (empty($name)) {
             msg("Logbook name cannot be empty.", -1);
+            return;
+        }
+        if (in_array($name, ['wiki', 'playground', 'help', 'archive', 'data', 'conf', 'bin', 'inc'], true)) {
+            msg("Logbook name '$name' is reserved.", -1);
             return;
         }
         
@@ -2286,321 +2121,150 @@ function elog_handle_logbook_admin() {
             return;
         }
         
-        // Create a start page for the logbook so it appears legitimate
-        // $start_page = $page_dir . '/' . utf8_encodeFN($conf['start']) . '.txt';
-        // io_saveFile($start_page, "====== " . strtoupper($name) . " ======\n\nWelcome to the " . $name . " logbook.");
-        // Actually, let's just create the directory. DokuWiki will see it if we scan directories.
-        // But our elog_get_logbooks checks for is_dir.
-        // It's better to populate it with a start page.
         saveWikiText($name . ':' . $conf['start'], "====== " . strtoupper($name) . " ======\n\nWelcome to the " . $name . " logbook.", 'Created new logbook');
+        clearstatcache();
+        if (!page_exists($name . ':' . $conf['start'])) {
+            msg("Could not create the start page for logbook '$name'.", -1);
+            return;
+        }
         
         msg("Logbook '$name' created successfully.", 1);
         send_redirect(wl($conf['start']));
         
-    } elseif ($do == 'delete_logbook') {
-        if (!checkSecurityToken()) return;
-        
-        $target = trim($_REQUEST['logbook_name'] ?? '');
-        $target = cleanID($target);
-        if (empty($target)) return;
-        
-        // Safety: Prevent deleting system folders or root
-        if (in_array($target, ['wiki', 'playground', 'data', 'conf', 'bin', 'inc'])) {
-            msg("Cannot delete system namespace '$target'.", -1);
-            return;
-        }
 
-        // Delete pages directory
-        $page_dir = $conf['datadir'] . '/' . utf8_encodeFN($target);
-        if (is_dir($page_dir)) {
-            // Recursive delete using DokuWiki's io_rmdir
-            if (io_rmdir($page_dir, true)) {
-                msg("Logbook '$target' deleted.", 1);
-                
-                // Cleanup media if possible? Best effort.
-                $media_dir = $conf['mediadir'] . '/' . utf8_encodeFN($target);
-                if (is_dir($media_dir)) io_rmdir($media_dir, true);
-                
-                // Cleanup meta?
-                // $meta_dir = $conf['metadir'] . '/' . utf8_encodeFN($target);
-                // if (is_dir($meta_dir)) io_rmdir($meta_dir, true);
-                
-                send_redirect(wl($conf['start']));
-            } else {
-                msg("Failed to delete logbook '$target'.", -1);
-            }
-        } else {
-             msg("Logbook '$target' not found.", -1);
-        }
     }
 }
 
-/**
- * Render ROOT plots for a log entry using JSROOT
- */
-function elog_render_root_plots($id) {
-    global $conf;
-
-    $data = elog_get_entry_data($id);
-    $root_plots_str = $data['root_plots'] ?? '';
-    if (empty($root_plots_str)) return;
-
-    // Parse root_plots: "file.root:path, file.root:path2"
-    $plots = array_filter(array_map('trim', explode(',', $root_plots_str)));
-    if (empty($plots)) return;
-
-    // Find .root files in media for this entry
-    $id_parts = explode(':', $id);
-    $ns = implode(':', array_slice($id_parts, 0, -1));
-    $page_name = end($id_parts);
-
-    $media_root = $conf['mediadir'];
-    $ns_dir = utf8_encodeFN(str_replace(':', '/', $ns));
-    $upload_dir = $media_root . '/' . $ns_dir;
-
-    // Build map: original filename -> media URL
-    $root_file_urls = [];
-    if (is_dir($upload_dir)) {
-        $files = scandir($upload_dir);
-        $prefix = $page_name . '_';
-        $len = strlen($prefix);
-        foreach ($files as $file) {
-            if ($file == '.' || $file == '..') continue;
-            if (substr($file, 0, $len) !== $prefix) continue;
-            if (!preg_match('/\.root$/i', $file)) continue;
-
-            // Extract original filename: {id}_{time}_{idx}_{origname}
-            // Split into at most 4 parts
-            $parts = explode('_', $file, 4);
-            $orig_name = isset($parts[3]) ? $parts[3] : $file;
-
-            $media_id = $ns . ':' . $file;
-            $root_file_urls[$orig_name] = ml($media_id);
+function elog_root_download_choices($ns, $names, $message) {
+    echo '<div class="alert alert-warning">' . hsc($message);
+    if ($names) {
+        echo '<ul class="mb-0">';
+        foreach ($names as $name) {
+            echo '<li><a href="' . ml($ns . ':' . $name) . '" download>' . hsc($name) . '</a></li>';
         }
+        echo '</ul>';
     }
-
-    if (empty($root_file_urls)) return;
-
-    echo '<div class="mt-4">';
-    echo '<h5 class="border-bottom pb-2 mb-3">ROOT Plots</h5>';
-
-    // Load JSROOT via ES module (supports zstd compression)
-    echo '<script type="module">';
-    echo 'import * as JSROOT from "https://root.cern/js/7.8.0/modules/main.mjs";';
-    echo 'window.JSROOT = JSROOT;';
-    echo 'window.dispatchEvent(new Event("jsroot_ready"));';
-    echo '</script>';
-
-    foreach ($plots as $idx => $plot) {
-        // Parse "filename.root:object/path"
-        $colon_pos = strpos($plot, ':');
-        if ($colon_pos === false) continue;
-
-        $filename = substr($plot, 0, $colon_pos);
-        $obj_path = substr($plot, $colon_pos + 1);
-
-        if (empty($filename) || empty($obj_path)) continue;
-
-        // Find URL for this filename
-        $url = null;
-        foreach ($root_file_urls as $orig => $u) {
-            if ($orig === $filename || strpos($orig, strtolower(str_replace('.', '', $filename))) !== false) {
-                $url = $u;
-                break;
-            }
-        }
-
-        if (!$url) {
-            // Try exact match with cleanID
-            $clean_filename = cleanID($filename);
-            foreach ($root_file_urls as $orig => $u) {
-                if (strpos($orig, $clean_filename) !== false) {
-                    $url = $u;
-                    break;
-                }
-            }
-        }
-
-        if (!$url) continue;
-
-        $div_id = 'root_plot_' . $idx;
-
-        echo '<div class="card mb-3 shadow-sm">';
-        echo '<div class="card-header bg-light py-2">';
-        echo '<span class="small">📊 <strong>' . hsc($filename) . '</strong> : <code>' . hsc($obj_path) . '</code></span>';
-        echo '</div>';
-        echo '<div class="card-body p-2">';
-        echo '<div id="' . $div_id . '" style="min-height:400px; width:100%;">';
-        echo '<div class="text-center py-5"><div class="spinner-border text-primary"></div><br><small class="text-muted">Loading plot...</small></div>';
-        echo '</div>';
-        echo '</div>';
-        echo '</div>';
-
-        echo '<script>';
-        echo '(function() {';
-        echo '  var divId = ' . json_encode($div_id) . ';';
-        echo '  var url = ' . json_encode($url) . ';';
-        echo '  var objPath = ' . json_encode($obj_path) . ';';
-        echo '  ';
-        echo '  function doRender() {';
-        echo '    fetch(url).then(function(r) { if (!r.ok) throw new Error("HTTP "+r.status); return r.arrayBuffer(); })';
-        echo '    .then(function(buf) { return window.JSROOT.openFile(buf, url); })';
-        echo '    .then(function(file) { return file.readObject(objPath); })';
-        echo '    .then(function(obj) {';
-        echo '      document.getElementById(divId).innerHTML = "";';
-        echo '      return window.JSROOT.draw(divId, obj);';
-        echo '    }).catch(function(err) {';
-        echo '      document.getElementById(divId).innerHTML = \'<div class="alert alert-danger m-3">Failed to load plot: \' + err + \'</div>\';';
-        echo '    });';
-        echo '  }';
-        echo '  ';
-        echo '  if (window.JSROOT && window.JSROOT.openFile) {';
-        echo '    doRender();';
-        echo '  } else {';
-        echo '    window.addEventListener("jsroot_ready", doRender);';
-        echo '  }';
-        echo '})();';
-        echo '</script>';
-    }
-
     echo '</div>';
 }
 
-/**
- * Render a gallery of all ROOT plots across entries in a namespace
- */
-function elog_render_root_gallery($ns) {
-    global $conf;
-
-    if (empty($ns)) return;
-
-    $dir = $conf['datadir'] . '/' . utf8_encodeFN(str_replace(':', '/', $ns));
-    if (!is_dir($dir)) {
-        echo '<div class="alert alert-info">No entries found.</div>';
-        return;
+/** Render ROOT plots for an entry or gallery card. */
+function elog_render_entry_root_plots($id, $plots) {
+    static $plot_number = 0;
+    static $loader_added = false;
+    $ns = getNS($id);
+    $number = noNS($id);
+    $files = elog_attachment_files($ns)[$number] ?? [];
+    $root_files = [];
+    foreach ($files as $file) {
+        $name = $file['name'];
+        if (!preg_match('/\.root$/i', $name)) continue;
+        // Current names include timestamp and index. Older names may have only the entry prefix.
+        if (preg_match('/^[0-9]+_[0-9]+_[0-9]+_(.+)$/', $name, $match)) {
+            $original = $match[1];
+        } else {
+            $original = substr($name, strlen($number) + 1);
+        }
+        $root_files[cleanID($original)][] = $name;
     }
 
-    // Scan all entries for RootPlots metadata
-    $entries = [];
-    $files = scandir($dir);
-    foreach ($files as $file) {
-        if ($file == '.' || $file == '..' || substr($file, -4) != '.txt') continue;
-        $name = substr($file, 0, -4);
-        if (!is_numeric($name)) continue;
+    foreach ($plots as $plot) {
+        if (is_array($plot)) {
+            $filename = $plot['suffix'];
+            $path = $plot['path'];
+            $expected = $number . '_' . $filename;
+            $matches = [];
+            foreach ($files as $file) {
+                if ($file['name'] === $expected) $matches[] = $file['name'];
+            }
+        } else {
+            if (preg_match_all('/\.root:/i', $plot) > 1) {
+                $names = $root_files ? array_merge(...array_values($root_files)) : [];
+                echo '<div><code>' . hsc($plot) . '</code></div>';
+                elog_root_download_choices($ns, $names, 'This old plot list has ambiguous separators. Review the original ROOT files.');
+                continue;
+            }
+            if (!preg_match('/^(.+?\.root):(.*)$/i', $plot, $parts)) continue;
+            $filename = trim($parts[1]);
+            $path = trim($parts[2]);
+            if ($filename === '' || $path === '') continue;
+            $matches = $root_files[cleanID($filename)] ?? [];
+        }
+        echo '<div class="mb-3"><div class="small mb-1"><strong>' . hsc($filename) . '</strong> : <code>' . hsc($path) . '</code></div>';
+        if (count($matches) !== 1) {
+            if (!$matches) {
+                echo '<div class="alert alert-warning">The ROOT file for this plot was not found.</div>';
+            } else {
+                elog_root_download_choices($ns, $matches, 'Several attachments have this filename. Select a file to download it:');
+            }
+            echo '</div>';
+            continue;
+        }
+        $url = ml($ns . ':' . $matches[0], '', true, '&');
+        $plot_id = 'elog_root_plot_' . $plot_number++;
+        echo '<div id="' . $plot_id . '" data-elog-root-url="' . hsc($url) . '" data-elog-root-path="' . hsc($path) . '" data-elog-jsroot-module="' . hsc(elog_jsroot_url()) . '" style="min-height:350px; width:100%;">Loading plot...</div></div>';
+        if (!$loader_added) {
+            $loader_added = true;
+            echo <<<'HTML'
+<script type="module">
+const targets = document.querySelectorAll('[data-elog-root-url]');
+import(targets[0].dataset.elogJsrootModule).then(JSROOT => {
+    targets.forEach(target => {
+        const url = target.dataset.elogRootUrl;
+        fetch(url).then(response => {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.arrayBuffer();
+        }).then(buffer => JSROOT.openFile(buffer, url))
+          .then(file => file.readObject(target.dataset.elogRootPath))
+          .then(object => {
+              target.textContent = '';
+              return JSROOT.draw(target.id, object);
+          }).catch(error => { target.textContent = 'Failed to load plot: ' + error.message; });
+    });
+}).catch(() => {
+    targets.forEach(target => { target.textContent = 'Could not load the ROOT plot viewer.'; });
+});
+</script>
+HTML;
+        }
+    }
+}
 
-        $id = $ns . ':' . $name;
+/** Render ROOT plots for a readable entry. */
+function elog_render_root_plots($id) {
+    if (!elog_entry_is_readable($id)) return;
+    $data = elog_get_entry_data($id);
+    if (empty($data['root_plots'])) return;
+    echo '<div class="mt-4"><h5 class="border-bottom pb-2 mb-3">ROOT Plots</h5>';
+    elog_render_entry_root_plots($id, elog_parse_root_plots($data['root_plots']));
+    echo '</div>';
+}
+
+/** Render ROOT plots for readable entries in a logbook. */
+function elog_render_root_gallery($ns) {
+    if (!$ns) return;
+    $entries = [];
+    foreach (elog_entry_ids($ns) as $id) {
         $data = elog_get_entry_data($id);
         if (empty($data['root_plots'])) continue;
-
         $meta = p_get_metadata($id);
-        $date = $meta['date']['created'] ?? filemtime($dir . '/' . $file);
-
-        $plots = array_filter(array_map('trim', explode(',', $data['root_plots'])));
         $entries[] = [
-            'id' => $name,
-            'full_id' => $id,
+            'number' => noNS($id),
+            'id' => $id,
             'subject' => $data['subject'],
-            'date' => $date,
-            'plots' => $plots
+            'date' => $meta['date']['created'] ?? filemtime(wikiFN($id)),
+            'plots' => elog_parse_root_plots($data['root_plots']),
         ];
     }
-
-    // Sort by date descending
-    usort($entries, function($a, $b) { return $b['date'] - $a['date']; });
-
-    if (empty($entries)) {
+    usort($entries, function($a, $b) { return $b['date'] <=> $a['date']; });
+    if (!$entries) {
         echo '<div class="alert alert-info">No ROOT plots found in this logbook.</div>';
         return;
     }
-
-    // Build file URL map per entry
-    $media_root = $conf['mediadir'];
-    $ns_dir_path = utf8_encodeFN(str_replace(':', '/', $ns));
-    $upload_dir = $media_root . '/' . $ns_dir_path;
-
-    // JSROOT module
-    echo '<script type="module">';
-    echo 'import * as JSROOT from "https://root.cern/js/7.8.0/modules/main.mjs";';
-    echo 'window.JSROOT = JSROOT;';
-    echo 'window.dispatchEvent(new Event("jsroot_ready"));';
-    echo '</script>';
-
-    $plot_idx = 0;
     foreach ($entries as $entry) {
-        // Find .root files for this entry
-        $root_urls = [];
-        if (is_dir($upload_dir)) {
-            $mfiles = scandir($upload_dir);
-            $prefix = $entry['id'] . '_';
-            $plen = strlen($prefix);
-            foreach ($mfiles as $mf) {
-                if (substr($mf, 0, $plen) !== $prefix) continue;
-                if (!preg_match('/\.root$/i', $mf)) continue;
-                $parts = explode('_', $mf, 4);
-                $orig = isset($parts[3]) ? $parts[3] : $mf;
-                $root_urls[$orig] = ml($ns . ':' . $mf);
-            }
-        }
-        if (empty($root_urls)) continue;
-
-        echo '<div class="card mb-3 shadow-sm">';
-        echo '<div class="card-header bg-light py-2">';
-        echo '<a href="' . wl($entry['full_id']) . '" class="text-decoration-none fw-bold">#' . hsc($entry['id']) . '</a>';
-        echo ' — ' . hsc($entry['subject']);
-        echo ' <small class="text-muted ms-2">' . date('Y-m-d H:i', $entry['date']) . '</small>';
-        echo '</div>';
-        echo '<div class="card-body p-2">';
-
-        foreach ($entry['plots'] as $plot) {
-            $colon_pos = strpos($plot, ':');
-            if ($colon_pos === false) continue;
-            $filename = substr($plot, 0, $colon_pos);
-            $obj_path = substr($plot, $colon_pos + 1);
-            if (empty($filename) || empty($obj_path)) continue;
-
-            // Match URL
-            $url = null;
-            $clean_filename = cleanID($filename);
-            foreach ($root_urls as $orig => $u) {
-                if ($orig === $filename || strpos($orig, $clean_filename) !== false) {
-                    $url = $u;
-                    break;
-                }
-            }
-            if (!$url) continue;
-
-            $div_id = 'rg_plot_' . $plot_idx;
-            echo '<div class="mb-2">';
-            echo '<div class="small text-muted mb-1"><code>' . hsc($filename) . ':' . hsc($obj_path) . '</code></div>';
-            echo '<div id="' . $div_id . '" style="min-height:350px; width:100%;">';
-            echo '<div class="text-center py-4"><div class="spinner-border spinner-border-sm text-primary"></div> Loading...</div>';
-            echo '</div>';
-            echo '</div>';
-
-            echo '<script>';
-            echo '(function() {';
-            echo '  var divId = ' . json_encode($div_id) . ';';
-            echo '  var url = ' . json_encode($url) . ';';
-            echo '  var objPath = ' . json_encode($obj_path) . ';';
-            echo '  function doRender() {';
-            echo '    fetch(url).then(function(r) { if (!r.ok) throw new Error("HTTP "+r.status); return r.arrayBuffer(); })';
-            echo '    .then(function(buf) { return window.JSROOT.openFile(buf, url); })';
-            echo '    .then(function(file) { return file.readObject(objPath); })';
-            echo '    .then(function(obj) {';
-            echo '      document.getElementById(divId).innerHTML = "";';
-            echo '      return window.JSROOT.draw(divId, obj);';
-            echo '    }).catch(function(err) {';
-            echo '      document.getElementById(divId).innerHTML = \'<div class="alert alert-danger py-1 small">Failed: \' + err + \'</div>\';';
-            echo '    });';
-            echo '  }';
-            echo '  if (window.JSROOT && window.JSROOT.openFile) { doRender(); }';
-            echo '  else { window.addEventListener("jsroot_ready", doRender); }';
-            echo '})();';
-            echo '</script>';
-
-            $plot_idx++;
-        }
-
+        echo '<div class="card mb-3 shadow-sm"><div class="card-header bg-light py-2">';
+        echo '<a href="' . wl($entry['id']) . '" class="text-decoration-none fw-bold">#' . hsc($entry['number']) . '</a> — ' . hsc($entry['subject']);
+        echo ' <small class="text-muted ms-2">' . date('Y-m-d H:i', $entry['date']) . '</small></div><div class="card-body p-2">';
+        elog_render_entry_root_plots($entry['id'], $entry['plots']);
         echo '</div></div>';
     }
 }

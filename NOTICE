@@ -57,16 +57,17 @@ Plugins (installed via plugins.conf during Docker build):
 
 --------------------------------------------------------------------------------
 
-Frontend Libraries (bundled in the elog template):
+Frontend Libraries (installed in Docker images; available for manual installation):
 
   Bootstrap 5.3.3
     Copyright (c) Twitter, Inc. and The Bootstrap Authors
     License: MIT
     https://getbootstrap.com/
 
-  EasyMDE (Markdown editor)
+  JSROOT 7.8.0
+    Copyright (c) 2013-2024 JavaScript ROOT authors
     License: MIT
-    https://github.com/Ionaru/easy-markdown-editor
+    https://root.cern/js/
 
 --------------------------------------------------------------------------------
 
