@@ -14,7 +14,7 @@ say() { echo "$*" | tee -a "$REPORT"; }
 ok()  { if [ "$2" = "$3" ]; then pass=$((pass+1)); say "[PASS] $1"; else fail=$((fail+1)); say "[FAIL] $1 (expected '$3', got '$2')"; fi; }
 npages() { ls "$E/data/pages/$1" | wc -l | tr -d ' '; }
 nmedia() { find "$E/data/media/$1" -type f 2>/dev/null | wc -l | tr -d ' '; }
-login() { rm -f "$W/$1.jar"; curl -s -o /dev/null -c "$W/$1.jar" -d "do=login&id=start&u=$1&p=$PW" "$B"; curl -s -b "$W/$1.jar" "$B?id=start" | grep -c "Logged in as: <b>" ; }
+login() { rm -f "$W/$1.jar"; curl -s -o /dev/null -c "$W/$1.jar" -d "do=login&id=start&u=$1&p=$PW" "$B"; curl -s -b "$W/$1.jar" "$B?id=start" | grep -c "Logged in as: <b>E2E " ; }
 tok() { curl -s -b "$W/$1.jar" "$B?id=start" | grep -oE 'sectok=[a-f0-9]{32}' | head -1 | cut -d= -f2; }
 printf 'GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;' > "$W/p.gif"; printf 'root' > "$W/f.root"
 ENTRY=$PUB:$NUM; ENTRYFILE="$E/data/pages/$PUB/$NUM.txt"; sum() { sha256sum "$ENTRYFILE" | cut -c1-16; }
@@ -96,13 +96,13 @@ say "-- administrator"
 ok "D0 login works" "$(login e2e_admin)" "1"; T=$(tok e2e_admin); J="$W/e2e_admin.jar"
 ok "D1 admin sees section edit buttons" "$(curl -s -b $J "$B?id=$ENTRY" | grep -ciE 'btn_secedit|class="secedit' | awk '{print ($1>0)}')" "1"
 ok "D2 admin gets the edit form" "$(curl -s -b $J "$B?id=$NEW&do=edit" | grep -c 'name="log_content"')" "1"
-NEWFILE="$E/data/pages/$PUB/$NEWNUM.txt"; curl -s -o /dev/null -b $J -F do=edit_save -F id=$NEW -F real_id=$NEW -F sectok=$T -F log_subject='E2E edited by admin' -F log_type=General -F log_content='edited' "$B"; ok "D3 admin can edit an entry" "$(grep -c 'E2E edited by admin' "$NEWFILE")" "2"
-curl -s -o /dev/null -b $J "$B?id=$NEW&do=delete_page&sectok=$T"; ok "D4 admin can delete an entry" "$(ls "$NEWFILE" 2>/dev/null | wc -l | tr -d ' ')" "0"
+NEWFILE="$E/data/pages/$PUB/$NEWNUM.txt"; DIGEST=$(curl -s -b "$J" "$B?id=$NEW&do=edit" | sed -n 's/.*name="source_digest" value="\([^"]*\)".*/\1/p' | head -1); curl -s -o /dev/null -b $J -F do=edit_save -F id=$NEW -F real_id=$NEW -F sectok=$T -F "source_digest=$DIGEST" -F log_subject='E2E edited by admin' -F log_type=General -F log_content='edited' "$B"; ok "D3 admin can edit an entry" "$(grep -c 'E2E edited by admin' "$NEWFILE")" "2"
+DIGEST=$(curl -s -b "$J" "$B?id=$NEW" | sed -n 's/.*name="source_digest" value="\([^"]*\)".*/\1/p' | head -1); curl -s -o /dev/null -b $J -d "id=$NEW&do=delete_page&sectok=$T&source_digest=$DIGEST" "$B"; ok "D4 admin can delete an entry" "$(ls "$NEWFILE" 2>/dev/null | wc -l | tr -d ' ')" "0"
 
 say "-- numbers of deleted entries"
 J="$W/e2e_member.jar"; login e2e_member >/dev/null; T=$(tok e2e_member)
 loc=$(curl -s -o /dev/null -w '%{redirect_url}' -b $J -F do=newlog_save -F id=$PUB:start -F sectok=$T -F log_subject='E2E to be deleted' -F log_content=x -F "log_images[]=@$W/p.gif;filename=old.gif" "$B"); DEL=${loc##*=}; DELNUM=${DEL##*:}
-JA="$W/e2e_admin.jar"; login e2e_admin >/dev/null; TA=$(tok e2e_admin); curl -s -o /dev/null -b $JA "$B?id=$DEL&do=delete_page&sectok=$TA"
+JA="$W/e2e_admin.jar"; login e2e_admin >/dev/null; TA=$(tok e2e_admin); DIGEST=$(curl -s -b "$JA" "$B?id=$DEL" | sed -n 's/.*name="source_digest" value="\([^"]*\)".*/\1/p' | head -1); curl -s -o /dev/null -b $JA -d "id=$DEL&do=delete_page&sectok=$TA&source_digest=$DIGEST" "$B"
 ok "N0 the newest entry was deleted by the admin" "$(ls "$E/data/pages/$PUB/$DELNUM.txt" 2>/dev/null | wc -l | tr -d ' ')" "0"
 loc=$(curl -s -o /dev/null -w '%{redirect_url}' -b $J -F do=newlog_save -F id=$PUB:start -F sectok=$T -F log_subject='E2E after deletion' -F log_content=x "$B"); NXT=${loc##*=}; NXTNUM=${NXT##*:}
 ok "N1 the number of a deleted entry is not reused" "$([ "$NXTNUM" -gt "$DELNUM" ] && echo higher || echo "reused-or-lower:$NXTNUM")" "higher"

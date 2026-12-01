@@ -15,7 +15,7 @@ This page explains the basics of using the E-Log: how to read and navigate entri
 
   * **Reading.** Public logbooks can be read without an account. Some logbooks are visible only to their members.
   * **Getting an account.** Click **Login**, then **Register**. After you register, an administrator must approve the account. Until then you can log in, but you cannot write.
-  * **Writing.** Approved members can create entries, write replies, and add attachments in the logbooks they have access to.
+  * **Writing.** Members with Create permission on a logbook can post entries and replies. Members with Upload permission can also add files. If you can write a note but cannot see **Add Attachment**, ask the administrator about your logbook's Upload permission.
   * **No editing after saving.** This is a logbook: an entry cannot be changed or deleted after it is saved. Only an administrator can do that. If something is wrong, write a **Reply** with the correction, or ask an administrator.
 
 ===== Reading & Navigation =====
@@ -64,7 +64,8 @@ Suggested entry template:
   * **While writing:** drag images into the upload area of the form, or click it to select files.
   * **Later:** open the entry and click **Add Attachment**. This adds files only. The text of the entry does not change.
   * **File types:** images and ROOT files (''.root''). Other file types are refused.
-  * Attachments can be removed only by an administrator.
+  * To correct a measurement, add the corrected file and explain the change in a reply. Members can still download the original. Only administrators can change or remove an existing attachment.
+  * **ROOT plots.** Upload a ROOT file in the entry form and select an object before saving. The saved selection identifies that particular file even if another attachment has the same name. An old entry with several matching files offers the originals for download.
 
 Use **Photos** to browse media files attached to entries.
 

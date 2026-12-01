@@ -9,7 +9,7 @@ A DokuWiki-based electronic logbook system for physics experiment shift logging.
 ## Features
 
 - **Shift Logging** — Create and browse log entries with metadata (type, category, tags, author)
-- **Append-Only Entries** — Members create entries, replies and attachments; only administrators can edit or delete (`elogguard` plugin)
+- **Append-Only Entries** — Members with Create permission post entries and replies. Upload permission adds attachments. Only administrators can revise or delete existing records and files.
 - **Logbook Management** — Multiple isolated logbooks with per-group ACL permissions
 - **Image Attachments** — Drag-and-drop image upload with gallery view
 - **Search & Filter** — Full-text search, tag filtering, and pagination
@@ -22,8 +22,8 @@ A DokuWiki-based electronic logbook system for physics experiment shift logging.
 ## Quick Start (Docker)
 
 ```bash
-git clone https://github.com/BongHwi/ELOG-DokuWiki.git
-cd ELOG-DokuWiki
+git clone https://github.com/BongHwi/ELOG-DokuWiki-public.git
+cd ELOG-DokuWiki-public
 ./start.sh --build   # Build DokuWiki image with ELOG overlay
 ./setup.sh           # Create admin account
 # Open http://127.0.0.1:8081
@@ -33,7 +33,7 @@ See [QUICKSTART.md](QUICKSTART.md) for detailed instructions.
 
 ## Architecture
 
-All custom logic lives in the DokuWiki template at `lib/tpl/elog/`:
+The web interface lives in `lib/tpl/elog/`. The `elogguard` plugin enforces posting rules and exposes the XML-RPC entry creation method.
 
 | File | Purpose |
 |------|---------|
@@ -72,10 +72,10 @@ ELOG-DokuWiki/
 │   └── userstyle.css       # Custom stylesheet (copied into image)
 ├── data/pages/             # Wiki content (flat files, bind-mounted)
 ├── lib/tpl/elog/           # Custom template — core of the project
-├── lib/plugins/elogguard/  # Append-only rule for non-administrators
 │   ├── elog_functions.php
 │   ├── main.php
 │   └── css/
+├── lib/plugins/elogguard/  # Append-only rule for non-administrators
 ├── bin/                    # XML-RPC automation scripts
 │   ├── elog_post.sh
 │   └── elog_xmlrpc_helpers.sh

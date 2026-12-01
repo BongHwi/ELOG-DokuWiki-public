@@ -10,9 +10,35 @@ ELOG-DokuWiki supports automated posting via DokuWiki's XML-RPC interface using 
    $conf['remoteuser'] = 'automation_user';
    ```
 
-2. Create an automation user in `conf/users.auth.php` with the `automation` group.
+2. Create an automation user with the `automation` group and grant that group
+   `AUTH_CREATE` (4) for text entries and `AUTH_UPLOAD` (8) in the media
+   namespace for attachments. Check effective rules, including inherited,
+   subnamespace, page, user and group exceptions. The default Docker ACL does
+   not grant access to the automation group.
 
-3. Required tools: `curl`, `php` (CLI)
+3. Required tools: `curl`, `php` (CLI) with the SimpleXML extension.
+
+## Numbering and partial failures
+
+The script requires the current `elogguard` plugin and ELOG template on the
+server. It calls `plugin.elogguard.createEntry`, which allocates the entry number
+and saves the page under the same logbook lock as the web form. Older servers do
+not support this method. Switch in stages: pause writers, back up and test a
+restored clone, update and verify the server first, then update and test each
+client before resuming writes. Do not run old writers concurrently with the new
+allocation method unless their behavior has been verified against the server.
+
+The page is created before images are uploaded. If an upload fails, the script
+reports the created page ID and exits with an error. Check the page and its
+attachments before retrying, because retrying the whole command creates another
+entry. Image paths are checked before the page is created.
+
+A lost response can leave the outcome unknown, even if the client reports a
+failure. Do not blindly replay the post. Inspect the target logbook and any
+known page ID and attachments, then reconcile the instrument record before
+choosing the next action. Exactly-once retry needs a stable instrument event ID
+and a verified server/client contract that records and checks it; this project
+does not provide that deduplication contract.
 
 ## Usage
 
@@ -97,7 +123,10 @@ export ELOG_PASS="your_password"
 bin/elog_post.sh --ns mylogbook ...
 ```
 
-This authenticates via `dokuwiki.login` XML-RPC method and reuses session cookies.
+Each invocation authenticates via `dokuwiki.login` and uses the resulting
+session cookie for its requests. An existing `ELOG_COOKIEJAR` is refreshed at
+the start, so an expired session does not prevent a new post. Cookie mode also
+accepts credentials from `ELOG_NETRC` for the host in `ELOG_URL`.
 
 ## Full Options
 
@@ -119,7 +148,6 @@ Environment:
 
 ## How It Works
 
-1. `elog_post.sh` computes the next numeric page ID by listing existing pages in the namespace via `dokuwiki.getPagelist`
-2. Constructs the page content with metadata headers (Type, Category, Tags, Author, Subject)
-3. Creates the page via `wiki.putPage`
-4. Uploads any images via `wiki.putAttachment` with naming convention `[id]_[timestamp]_[index]_[filename]`
+1. Constructs the page content with metadata headers (Type, Category, Tags, Author, Subject).
+2. Calls `plugin.elogguard.createEntry`, which allocates a number and creates the page on the server.
+3. Uploads any images via `wiki.putAttachment` with naming convention `[id]_[timestamp]_[index]_[filename]`.

@@ -2,6 +2,7 @@
 set -euo pipefail
 
 __elog_auto_cookiejar=0
+__elog_cookie_authenticated=0
 
 elog_die() {
   echo "error: $*" >&2
@@ -21,6 +22,9 @@ elog_require_env() {
   # cookie mode is needed when nginx/php-fpm does not pass the Authorization header
   # through to PHP, breaking Basic auth for xmlrpc.php.
   local mode="${ELOG_AUTH:-basic}"
+  if [[ "$mode" != "basic" && "$mode" != "cookie" ]]; then
+    elog_die "unsupported ELOG_AUTH: $mode (expected basic or cookie)"
+  fi
   if [[ "$mode" == "cookie" ]]; then
     # In cookie mode, credentials are required for dokuwiki.login.
     # Allow loading them from ELOG_NETRC to avoid keeping passwords in env/argv.
@@ -161,8 +165,8 @@ elog_login_cookie() {
   fi
 
   local user_esc pass_esc
-  user_esc="$(elog_xml_escape_arg "$ELOG_USER")"
-  pass_esc="$(elog_xml_escape_arg "$ELOG_PASS")"
+  user_esc="$(printf '%s' "$ELOG_USER" | elog_xml_escape_stdin)"
+  pass_esc="$(printf '%s' "$ELOG_PASS" | elog_xml_escape_stdin)"
 
   # Authenticate via the dokuwiki.login XML-RPC method.
   # This avoids the web form login which can fail when sectok/session is broken.
@@ -170,15 +174,16 @@ elog_login_cookie() {
   resp="$(
     curl -sS --fail-with-body -c "$jar" -b "$jar" \
       -H "Content-Type: text/xml" \
-      --data-binary "<?xml version=\"1.0\"?>
+      --data-binary @- "$endpoint" <<EOF
+<?xml version="1.0"?>
 <methodCall>
   <methodName>dokuwiki.login</methodName>
   <params>
     <param><value><string>${user_esc}</string></value></param>
     <param><value><string>${pass_esc}</string></value></param>
   </params>
-</methodCall>" \
-      "$endpoint"
+</methodCall>
+EOF
   )" || elog_die "dokuwiki.login request failed"
 
   # Check for boolean 1 (success) in the response.
@@ -193,6 +198,7 @@ echo (string)$val;
   if [[ "$ok" != "1" ]]; then
     elog_die "dokuwiki.login failed (check ELOG_USER/ELOG_PASS credentials)"
   fi
+  __elog_cookie_authenticated=1
 
   if [[ "$dbg" == "1" ]]; then
     echo "debug: dokuwiki.login succeeded" >&2
@@ -222,8 +228,8 @@ elog_xmlrpc_call_raw() {
   if [[ "$mode" == "cookie" ]]; then
     local jar
     jar="$(elog_cookiejar_path)"
-    # Ensure we're logged in. If the cookie is invalid/expired, login again.
-    if [[ ! -s "$jar" ]]; then
+    # The CLI logs in before its first request, including for an existing jar.
+    if [[ "$__elog_cookie_authenticated" != "1" ]]; then
       elog_login_cookie
     fi
     curl_auth+=(-b "$jar" -c "$jar")
@@ -274,90 +280,58 @@ if (isset($sx->fault)) {
   fwrite(STDERR, "error: XML-RPC fault $code: $msg\n");
   exit(1);
 }
+if (!isset($sx->params->param->value)) {
+  fwrite(STDERR, "error: XML-RPC response has no result\n");
+  exit(2);
+}
+if (isset($sx->params->param->value->boolean) && (string)$sx->params->param->value->boolean === "0") {
+  fwrite(STDERR, "error: XML-RPC operation returned false\n");
+  exit(1);
+}
 echo $xml;
 '
 }
 
-elog_xmlrpc_pagelist_ids() {
+elog_xmlrpc_create_entry() {
   local ns="$1"
-
-  local ns_esc
-  ns_esc="$(elog_xml_escape_arg "$ns")"
-
-  local params_xml
-  params_xml="$(
-    cat <<EOF
-    <param><value><string>${ns_esc}</string></value></param>
-    <param><value><struct>
-      <member><name>depth</name><value><int>1</int></value></member>
-    </struct></value></param>
-EOF
-  )"
-
-  # Keep execution in the current shell (no $(...) subshell), otherwise `exit`
-  # inside helper functions would not terminate the main script.
-  local resp_file ok_file
-  resp_file="$(mktemp)"
-  ok_file="$(mktemp)"
-  if ! elog_xmlrpc_call_raw "dokuwiki.getPagelist" "$params_xml" >"$resp_file"; then
-    rm -f "$resp_file" "$ok_file"
-    return 1
-  fi
-  if ! elog_xmlrpc_assert_ok <"$resp_file" >"$ok_file"; then
-    rm -f "$resp_file" "$ok_file"
-    return 1
-  fi
-
-  # Print one page id per line.
-  php -r '
-$sx = simplexml_load_string($argv[1]);
-$values = $sx->params->param->value->array->data->value ?? [];
-foreach ($values as $v) {
-  $members = $v->struct->member ?? [];
-  foreach ($members as $m) {
-    if ((string)$m->name === "id") {
-      $id = (string)$m->value->string;
-      if ($id !== "") echo $id, "\n";
-    }
-  }
-}
-' "$(cat "$ok_file")"
-
-  rm -f "$resp_file" "$ok_file"
-}
-
-elog_xmlrpc_put_page() {
-  local pageid="$1"
   local file="$2"
   local summary="${3:-}"
 
   [[ -f "$file" ]] || elog_die "body file not found: $file"
 
-  local pageid_esc summary_esc text_esc
-  pageid_esc="$(elog_xml_escape_arg "$pageid")"
+  local ns_esc summary_esc text_esc
+  ns_esc="$(elog_xml_escape_arg "$ns")"
   summary_esc="$(elog_xml_escape_arg "$summary")"
   text_esc="$(elog_xml_escape_stdin <"$file")"
 
   local params_xml
   params_xml="$(
     cat <<EOF
-    <param><value><string>${pageid_esc}</string></value></param>
+    <param><value><string>${ns_esc}</string></value></param>
     <param><value><string>${text_esc}</string></value></param>
-    <param><value><struct>
-      <member><name>sum</name><value><string>${summary_esc}</string></value></member>
-      <member><name>minor</name><value><boolean>0</boolean></value></member>
-    </struct></value></param>
+    <param><value><string>${summary_esc}</string></value></param>
 EOF
   )"
 
-  local resp_file
+  local resp_file ok_file pageid
   resp_file="$(mktemp)"
-  if ! elog_xmlrpc_call_raw "wiki.putPage" "$params_xml" >"$resp_file"; then
-    rm -f "$resp_file"
+  ok_file="$(mktemp)"
+  if ! elog_xmlrpc_call_raw "plugin.elogguard.createEntry" "$params_xml" >"$resp_file" ||
+     ! elog_xmlrpc_assert_ok <"$resp_file" >"$ok_file"; then
+    rm -f "$resp_file" "$ok_file"
     return 1
   fi
-  elog_xmlrpc_assert_ok <"$resp_file" >/dev/null
-  rm -f "$resp_file"
+
+  pageid="$(php -r '
+$sx = simplexml_load_string(stream_get_contents(STDIN));
+echo (string)($sx->params->param->value->string ?? "");
+' <"$ok_file")"
+  rm -f "$resp_file" "$ok_file"
+  if [[ ! "$pageid" =~ :[1-9][0-9]*$ ]]; then
+    echo "error: invalid page ID in createEntry response" >&2
+    return 1
+  fi
+  printf '%s\n' "$pageid"
 }
 
 elog_xmlrpc_put_attachment() {
@@ -390,6 +364,9 @@ EOF
     rm -f "$resp_file"
     return 1
   fi
-  elog_xmlrpc_assert_ok <"$resp_file" >/dev/null
+  if ! elog_xmlrpc_assert_ok <"$resp_file" >/dev/null; then
+    rm -f "$resp_file"
+    return 1
+  fi
   rm -f "$resp_file"
 }

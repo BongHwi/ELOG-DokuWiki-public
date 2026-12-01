@@ -9,7 +9,7 @@ DokuWiki 기반의 물리 실험 교대근무 기록용 전자 로그북 시스�
 ## 주요 기능
 
 - **교대근무 기록** — 메타데이터(유형, 카테고리, 태그, 작성자)와 함께 로그 항목 작성/열람
-- **추가 전용 기록** — 회원은 글, 답글, 첨부를 추가할 수 있고, 수정과 삭제는 관리자만 가능 (`elogguard` 플러그인)
+- **기록과 정정** — 글 생성 권한이 있는 회원은 글과 답글을 쓰고, 업로드 권한이 있으면 파일도 추가할 수 있습니다. 기존 글이나 첨부는 관리자만 수정·삭제할 수 있습니다.
 - **로그북 관리** — 그룹별 ACL 권한이 적용된 독립 로그북 다수 운영
 - **이미지 첨부** — 드래그 앤 드롭 이미지 업로드 및 갤러리 뷰
 - **검색 및 필터** — 전문 검색, 태그 필터링, 페이지네이션
@@ -22,18 +22,18 @@ DokuWiki 기반의 물리 실험 교대근무 기록용 전자 로그북 시스�
 ## 빠른 시작
 
 ```bash
-git clone https://github.com/BongHwi/ELOG-DokuWiki.git
-cd ELOG-DokuWiki
-./setup.sh        # 대화형 설정: 설정 파일 및 관리자 계정 생성
+git clone https://github.com/BongHwi/ELOG-DokuWiki-public.git
+cd ELOG-DokuWiki-public
 ./start.sh --build
+./setup.sh        # 관리자 계정 생성
 # http://127.0.0.1:8081 접속
 ```
 
-자세한 내용은 [QUICKSTART.md](QUICKSTART.md)를 참조하세요.
+설치 절차는 [빠른 시작](QUICKSTART.md)에 있습니다. 기록 보존과 접근 권한 검토 결과는 [코드 리뷰와 운영 결정](docs/REVIEW_ko.md)에 정리했습니다.
 
 ## 아키텍처
 
-모든 커스텀 로직은 `lib/tpl/elog/`의 DokuWiki 템플릿에 있습니다:
+웹 화면은 `lib/tpl/elog/`에 있고, 작성 권한 검사와 XML-RPC 게시 메서드는 `lib/plugins/elogguard/`에 있습니다.
 
 | 파일 | 역할 |
 |------|------|

@@ -2,7 +2,7 @@
 /*
  * DokuWiki Main Configuration - Local Settings
  * Copy this file to local.php and customize as needed.
- * Or run ./setup.sh to generate it automatically.
+ * The Docker image supplies its own initial configuration.
  */
 
 $conf['title'] = 'E-Log';

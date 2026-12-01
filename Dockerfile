@@ -12,15 +12,20 @@ RUN apt-get update && apt-get install -y \
 RUN a2enmod rewrite && \
     sed -ri '/<Directory \/var\/www\/>/,/<\/Directory>/ s/AllowOverride[[:space:]]+None/AllowOverride All/' /etc/apache2/apache2.conf
 
+# Bind mounts replace DokuWiki's bundled .htaccess files. Enforce the same
+# privacy rule in Apache so it also applies to new or restored data volumes.
+RUN printf '<Directory "/var/www/html/data">\n    AllowOverride None\n    Require all denied\n</Directory>\n<Directory "/var/www/html/conf">\n    AllowOverride None\n    Require all denied\n</Directory>\n' \
+    > /etc/apache2/conf-available/elog-private.conf && a2enconf elog-private
+
 # PHP configuration (50MB upload limit, suppress display errors in production)
 RUN echo "upload_max_filesize = 50M" >> /usr/local/etc/php/conf.d/uploads.ini && \
     echo "post_max_size = 55M" >> /usr/local/etc/php/conf.d/uploads.ini && \
     echo "memory_limit = 256M" >> /usr/local/etc/php/conf.d/uploads.ini && \
     echo "display_errors = Off" >> /usr/local/etc/php/conf.d/uploads.ini
 
-# Install DokuWiki (pinned version: 2024-02-06a "Kaos")
+# Install DokuWiki (pinned version: 2024-02-06b "Kaos")
 WORKDIR /var/www/html
-ENV DOKUWIKI_VERSION=2024-02-06a
+ENV DOKUWIKI_VERSION=2024-02-06b
 RUN wget -O dokuwiki.tgz "https://download.dokuwiki.org/src/dokuwiki/dokuwiki-$DOKUWIKI_VERSION.tgz" && \
     tar xzf dokuwiki.tgz --strip-components=1 && \
     cp .htaccess.dist .htaccess && \
@@ -68,12 +73,23 @@ COPY conf/mime.local.conf.dist /var/www/html/conf/mime.local.conf
 # ELOG guard plugin: entries are append-only for non-administrators
 COPY lib/plugins/elogguard /var/www/html/lib/plugins/elogguard
 
+# Include the application and sample content for standalone image deployments.
+COPY lib/tpl/elog /var/www/html/lib/tpl/elog
+COPY data/pages /docker-defaults/pages
+COPY data/media /docker-defaults/media
+COPY data/pages /var/www/html/data/pages
+COPY data/media /var/www/html/data/media
+
 # Set file permissions
 RUN chown -R www-data:www-data /var/www/html
 
 # Entrypoint ensures data directories exist on mounted volume
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
+
+# Install versioned frontend assets outside the bind-mounted template.
+COPY install-frontend-assets.sh /tmp/install-frontend-assets.sh
+RUN /tmp/install-frontend-assets.sh /var/www/html && rm /tmp/install-frontend-assets.sh
 
 EXPOSE 80
 ENTRYPOINT ["entrypoint.sh"]

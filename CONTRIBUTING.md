@@ -6,18 +6,18 @@ Thank you for your interest in contributing to ELOG-DokuWiki.
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/BongHwi/ELOG-DokuWiki.git
-   cd ELOG-DokuWiki
+   git clone https://github.com/BongHwi/ELOG-DokuWiki-public.git
+   cd ELOG-DokuWiki-public
    ```
 
-2. Run the setup script:
-   ```bash
-   ./setup.sh
-   ```
-
-3. Start with Docker:
+2. Start with Docker:
    ```bash
    ./start.sh --build
+   ```
+
+3. Run the setup script:
+   ```bash
+   ./setup.sh
    ```
 
 4. The template files at `lib/tpl/elog/` are mounted as a Docker volume, so changes are reflected immediately on browser refresh.
@@ -35,13 +35,13 @@ The core logic is in the DokuWiki template:
 1. Create a branch for your changes
 2. Make your edits
 3. Test by refreshing the browser (template changes are live via volume mount)
-4. Run `tests/run-e2e.sh` before you send a change to the posting, editing or upload rules. It builds the image, runs the checks in a throwaway container on a copy of `data/`, and writes `tests/e2e-report.txt`
+4. Run `tests/run-e2e.sh` before you send a change to the posting, editing or upload rules. It builds the image, runs the checks in a throwaway container with the bundled demo data, and writes `tests/e2e-report.txt`
 5. Verify the change works for both admin and regular user roles
 6. Submit a pull request with a description of the change
 
 ## Reporting Issues
 
-Please use [GitHub Issues](https://github.com/BongHwi/ELOG-DokuWiki/issues) to report bugs or request features. Include:
+Please use [GitHub Issues](https://github.com/BongHwi/ELOG-DokuWiki-public/issues) to report bugs or request features. Include:
 
 - Steps to reproduce (for bugs)
 - Expected vs actual behavior
