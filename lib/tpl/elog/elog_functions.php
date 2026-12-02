@@ -148,7 +148,7 @@ function elog_filter_link($base, $key, $value, $label, $class = '') {
 function elog_tag_link($base, $tag) {
     $params = elog_list_state();
     $params['filter_tag'] = $tag;
-    return '<a class="badge elog-tag" data-tag="' . hsc(strtolower($tag)) . '" href="' . wl($base, $params) . '">' . hsc($tag) . '</a>';
+    return '<a class="badge elog-tag tag" data-tag="' . hsc(strtolower($tag)) . '" href="' . wl($base, $params) . '">' . hsc($tag) . '</a>';
 }
 
 /** Render collapsible metadata for a readable entry. */
@@ -182,18 +182,18 @@ function elog_render_controls($pages, $years, $current_filters) {
         }
         foreach (array_filter(array_map('trim', explode(',', $page['tags'])), 'strlen') as $tag) $options['filter_tag'][] = $tag;
     }
-    echo '<form action="' . wl($ID) . '" method="get" class="elog-list-controls">';
+    echo '<form action="' . wl($ID) . '" method="get" class="elog-list-controls tools">';
     echo '<input type="hidden" name="id" value="' . hsc($ID) . '"><input type="hidden" name="mode" value="' . hsc($current_filters['mode']) . '">';
-    echo '<label class="elog-find"><span class="visually-hidden">Find by ID or subject</span><input type="search" name="find_id" placeholder="ID or subject" value="' . hsc($current_filters['find_id']) . '"></label>';
+    echo '<label class="elog-find search"><span class="visually-hidden">Find by ID or subject</span><input type="search" name="find_id" placeholder="ID or subject" value="' . hsc($current_filters['find_id']) . '"></label>';
     $categories = array_unique($options['filter_category']);
     natcasesort($categories);
-    echo '<label class="elog-category"><span class="visually-hidden">Category</span><select name="filter_category"><option value="">All categories</option>';
+    echo '<label class="elog-category"><span class="visually-hidden">Category</span><select name="filter_category" onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()"><option value="">All categories</option>';
     foreach ($categories as $category) echo '<option value="' . hsc($category) . '"' . ($current_filters['filter_category'] === $category ? ' selected' : '') . '>' . hsc($category) . '</option>';
     echo '</select></label>';
-    echo '<button type="submit">Apply</button>';
-    $filter_labels = ['filter_author' => 'Author', 'filter_type' => 'Type', 'filter_category' => 'Category', 'filter_tag' => 'Tag', 'filter_year' => 'Year', 'filter_month' => 'Month'];
+    echo '<noscript><button type="submit">Apply</button></noscript>';
+    $filter_labels = ['find_id' => 'Find', 'filter_author' => 'Author', 'filter_type' => 'Type', 'filter_category' => 'Category', 'filter_tag' => 'Tag', 'filter_year' => 'Year', 'filter_month' => 'Month'];
     $active_filters = array_filter(array_intersect_key($current_filters, $filter_labels), 'strlen');
-    echo '<details class="elog-filter-details"><summary>Filters' . ($active_filters ? ' (' . count($active_filters) . ')' : '') . '</summary><div class="elog-filter-fields">';
+    echo '<div id="elog-find" class="elog-filter-fields" role="group" aria-label="Advanced filters">';
     foreach (['filter_author' => 'Author', 'filter_type' => 'Type', 'filter_tag' => 'Tag'] as $key => $label) {
         $values = array_unique($options[$key]); natcasesort($values);
         echo '<label>' . $label . ' <select name="' . $key . '"><option value="">All</option>';
@@ -206,7 +206,7 @@ function elog_render_controls($pages, $years, $current_filters) {
     foreach (range(1, 12) as $month) { $m = sprintf('%02d', $month); echo '<option value="' . $m . '"' . ($current_filters['filter_month'] === $m ? ' selected' : '') . '>' . $m . '</option>'; }
     echo '</select></label><label>Show <select name="limit">';
     foreach (['20', '50', '100', '200', 'all'] as $limit) echo '<option value="' . $limit . '"' . ($current_filters['limit'] === $limit ? ' selected' : '') . '>' . ($limit === 'all' ? 'All' : $limit) . '</option>';
-    echo '</select></label></div></details>';
+    echo '</select></label><button type="submit">Apply</button><a href="#main">Close filters</a></div>';
     if ($active_filters) {
         echo '<div class="elog-active-filters" aria-label="Active filters">';
         foreach ($active_filters as $key => $value) {
@@ -336,14 +336,19 @@ function elog_render_list($print = false, $all_pages = null) {
         echo '<p class="elog-print-filters">' . ($active_filters ? implode(' · ', $active_filters) : 'All entries') . ' — ' . $total . ' entr' . ($total === 1 ? 'y' : 'ies') . '</p>';
     } else {
         $years = array_unique(array_map(function($p) { return date('Y', $p['date']); }, $all_pages)); rsort($years);
-        echo '<div class="elog-list-toolbar">';
+        echo '<div class="elog-list-toolbar controls">';
         elog_render_controls($all_pages, $years, $state);
-        echo '<nav class="elog-list-modes" aria-label="Display mode">';
+        echo '<nav class="elog-list-modes modes" aria-label="Display mode">';
         foreach (['full' => 'Full', 'summary' => 'Summary', 'compact' => 'Compact', 'threaded' => 'Threaded'] as $mode => $label) {
             $params = elog_list_state(); $params['mode'] = $mode;
             echo '<a href="' . wl($ID, $params) . '"' . ($state['mode'] === $mode ? ' aria-current="page"' : '') . '>' . $label . '</a>';
         }
-        echo '</nav></div><p class="elog-result-count">' . $total . ' entr' . ($total === 1 ? 'y' : 'ies') . '</p>';
+        echo '</nav></div>';
+        $has_filters = false;
+        foreach (['find_id', 'filter_author', 'filter_type', 'filter_category', 'filter_tag', 'filter_year', 'filter_month'] as $key) {
+            if ($state[$key] !== '') { $has_filters = true; break; }
+        }
+        if ($has_filters) echo '<p class="elog-result-count">' . $total . ' entr' . ($total === 1 ? 'y' : 'ies') . '</p>';
     }
     if (!$display) { echo '<p class="elog-empty">No matching entries found.</p>'; return; }
     $attachments = elog_attachment_files(getNS($ID));
@@ -355,7 +360,7 @@ function elog_render_list($print = false, $all_pages = null) {
         $day = date('Y-m-d', $page['date']);
         if ($day !== $previous_day) {
             if ($previous_day !== null) echo '</div></section>';
-            echo '<section class="elog-day"><h2 class="elog-record-day"><time datetime="' . $day . '">' . date('D, M j, Y', $page['date']) . '</time></h2><div class="elog-day-sheet">';
+            echo '<section class="elog-day day"><div class="day-head"><h2 class="elog-record-day date-label"><time datetime="' . $day . '">' . date('D, j M Y', $page['date']) . '</time></h2></div><div class="elog-day-sheet sheet">';
             $previous_day = $day;
         }
         $data = elog_get_entry_data($page['full_id']);
@@ -367,19 +372,22 @@ function elog_render_list($print = false, $all_pages = null) {
         }
         $plots = !$print && $state['mode'] === 'full' && !$image && !empty($data['root_plots']) ? elog_parse_root_plots($data['root_plots']) : [];
         $has_preview = (bool)($image || $plots);
-        echo '<article class="elog-record"><div class="elog-record-stamp"><time datetime="' . date('c', $page['date']) . '">' . date('H:i:s', $page['date']) . '</time><a href="' . $entry_url . '">#' . hsc($page['id']) . '</a></div>';
-        echo '<div class="elog-record-main' . ($has_preview ? ' elog-has-preview' : '') . '"' . ($depth ? ' style="--thread-depth:' . (int)$depth . '"' : '') . '><div class="elog-record-content"><div class="elog-record-title">';
+        $full = $state['mode'] === 'full' && !$print;
+        echo '<article class="elog-record' . ($full ? ' record' : '') . '"><div class="elog-record-stamp' . ($full ? ' stamp' : '') . '"><time' . ($full ? ' class="clock"' : '') . ' datetime="' . date('c', $page['date']) . '">' . date('H:i:s', $page['date']) . '</time><a' . ($full ? ' class="number"' : '') . ' href="' . $entry_url . '">#' . hsc($page['id']) . '</a></div>';
+        echo '<div class="elog-record-main' . ($full ? ' record-main' : '') . ($has_preview ? ' elog-has-preview has-media' : '') . '"' . ($depth ? ' style="--thread-depth:' . (int)$depth . '"' : '') . '><div class="elog-record-content"><div class="elog-record-title' . ($full ? ' record-titleline' : '') . '">';
         if ($depth) echo '<span aria-hidden="true">↳ </span>';
-        echo '<a href="' . $entry_url . '">' . hsc($page['subject']) . '</a>';
+        if ($full) echo '<h2>';
+        echo '<a' . ($full ? ' class="subject"' : '') . ' href="' . $entry_url . '">' . hsc($page['subject']) . '</a>';
+        if ($full) echo '</h2>';
         $count = count($attachments[$page['id']] ?? []);
-        if ($count) echo ' <span class="elog-attachment-indicator" title="' . $count . ' attachment' . ($count === 1 ? '' : 's') . '">📎 ' . $count . '</span>';
+        if ($count && (!$full || !$has_preview)) echo ' <span class="elog-attachment-indicator" title="' . $count . ' attachment' . ($count === 1 ? '' : 's') . '">📎 ' . $count . '</span>';
         if (!empty($page['reply_count'])) echo ' <span class="elog-replies">' . (int)$page['reply_count'] . ' replies</span>';
-        echo ' <span class="elog-tags">';
+        echo ' <span class="elog-tags' . ($full ? ' tags' : '') . '">';
         foreach (array_filter(array_map('trim', explode(',', $page['tags'])), 'strlen') as $tag) {
             echo elog_tag_link($ID, $tag);
         }
         echo '</span>';
-        echo '</div><div class="elog-record-meta">';
+        echo '</div><div class="elog-record-meta' . ($full ? ' byline' : '') . '">';
         foreach (['author' => ['filter_author', 'By'], 'type' => ['filter_type', 'Type ·'], 'category' => ['filter_category', 'Category ·']] as $field => $item) {
             if ($page[$field] !== '') echo '<span>' . $item[1] . ' ' . elog_filter_link($ID, $item[0], $page[$field], $page[$field]) . '</span> ';
         }
@@ -392,7 +400,7 @@ function elog_render_list($print = false, $all_pages = null) {
         if (!$print && $state['mode'] !== 'full') {
             echo '<details class="elog-record-body"><summary>Show entry</summary>';
         }
-        echo '<div class="elog-full-entry-body">' . p_render('xhtml', p_get_instructions($data['content']), $info) . '</div>';
+        echo '<div class="elog-full-entry-body' . ($full ? ' copy' : '') . '">' . p_render('xhtml', p_get_instructions($data['content']), $info) . '</div>';
         if ($print) {
             elog_render_attachments_inline($page['full_id']);
             elog_render_root_plots($page['full_id']);
@@ -409,9 +417,9 @@ function elog_render_list($print = false, $all_pages = null) {
         }
         echo '</div>';
         if ($has_preview) {
-            echo '<div class="elog-record-preview">';
+            echo '<div class="elog-record-preview' . ($image ? '' : ' thumb') . '">';
             if ($image) {
-                echo '<a href="' . $entry_url . '"><img loading="lazy" src="' . ml(getNS($ID) . ':' . $image, ['w' => 304]) . '" alt="' . hsc($image) . '"><small>' . hsc($image) . '</small></a>';
+                echo '<a class="thumb" href="' . $entry_url . '"><img loading="lazy" src="' . ml(getNS($ID) . ':' . $image, ['w' => 304]) . '" alt="' . hsc($image) . '"><small>' . hsc($image) . '</small></a>';
             } else {
                 elog_render_entry_root_plots($page['full_id'], array_slice($plots, 0, 1), true);
             }

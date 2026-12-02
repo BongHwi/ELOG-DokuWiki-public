@@ -14,7 +14,7 @@ say() { echo "$*" | tee -a "$REPORT"; }
 ok()  { if [ "$2" = "$3" ]; then pass=$((pass+1)); say "[PASS] $1"; else fail=$((fail+1)); say "[FAIL] $1 (expected '$3', got '$2')"; fi; }
 npages() { ls "$E/data/pages/$1" | wc -l | tr -d ' '; }
 nmedia() { find "$E/data/media/$1" -type f 2>/dev/null | wc -l | tr -d ' '; }
-login() { rm -f "$W/$1.jar"; curl -s -o /dev/null -c "$W/$1.jar" -d "do=login&id=start&u=$1&p=$PW" "$B"; curl -s -b "$W/$1.jar" "$B?id=start" | grep -c "Logged in as: <b>E2E " ; }
+login() { rm -f "$W/$1.jar"; curl -s -o /dev/null -c "$W/$1.jar" -d "do=login&id=start&u=$1&p=$PW" "$B"; curl -s -b "$W/$1.jar" "$B?id=start" | grep -c 'aria-label="User menu">E2E ' ; }
 tok() { curl -s -b "$W/$1.jar" "$B?id=start" | grep -oE 'sectok=[a-f0-9]{32}' | head -1 | cut -d= -f2; }
 printf 'GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;' > "$W/p.gif"; printf 'root' > "$W/f.root"
 ENTRY=$PUB:$NUM; ENTRYFILE="$E/data/pages/$PUB/$NUM.txt"; sum() { sha256sum "$ENTRYFILE" | cut -c1-16; }

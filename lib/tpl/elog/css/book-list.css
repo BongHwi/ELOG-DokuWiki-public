@@ -1,0 +1,65 @@
+/* Let the wiki controls inherit the shared book theme. */
+body.elog-workspace {
+  --paper: var(--elog-paper);
+  font-size: 16px;
+  line-height: 1.45;
+}
+.workspace-layout { container: logbook / inline-size; }
+@media screen { .workspace-layout.desktop-width { min-width: 1240px; } }
+.elog-list-toolbar.controls { align-items: center; margin-bottom: 20px; gap: 12px 24px; }
+.elog-list-controls.tools { flex: 0 1 auto; align-items: center; }
+.elog-list-controls .search { flex: 0 0 225px; flex-direction: row; gap: 10px; color: var(--ink); font: inherit; }
+.elog-list-controls .search input {
+  width: 175px; max-width: none; min-height: 0; border: 0; padding: 6px 0;
+  font: 400 14px/1.45 'IBM Plex Sans', system-ui, sans-serif;
+  background: transparent; color: var(--ink);
+}
+.elog-list-controls .search input:focus { outline: 0; }
+.elog-list-controls .elog-category { flex: 0 1 auto; }
+.elog-list-controls .elog-category select {
+  width: auto; min-height: 36px; padding: 4px 8px; border-color: #b7bec5;
+  font: 400 14px 'IBM Plex Sans', system-ui, sans-serif;
+}
+.elog-list-controls .elog-filter-fields { display: none; position: static; flex: 1 0 100%; width: auto; padding: 12px; box-shadow: none; }
+.elog-list-controls .elog-filter-fields:target { display: flex; }
+.elog-filter-fields button { align-self: end; }
+.elog-list-modes.modes { margin: 0; padding: 2px; gap: 2px; border-color: #b7bec5; }
+.elog-list-modes.modes a { padding: 4px 12px; color: var(--body); font-weight: 500; }
+.elog-list-modes.modes a[aria-current] { color: white; font-weight: 650; }
+.elog-result-count { margin: -8px 0 12px; }
+body.elog-workspace .page-content .elog-record-day {
+  margin: 0; color: var(--brand); font-size: 14px; line-height: 1.28;
+}
+.elog-record-day::after { display: none; }
+.elog-mode-full .record { border-bottom: 0; }
+.elog-mode-full .stamp { align-items: flex-start; }
+.elog-mode-full .stamp .clock { color: var(--ink); font: 13px/1.5 var(--mono); }
+.elog-mode-full .record-titleline h2 { margin: 0; font: 600 18px/1.35 'IBM Plex Sans', system-ui, sans-serif; }
+.elog-mode-full .record-titleline .tags { gap: 6px; margin: 0; }
+.elog-mode-full .byline { font-size: 12px; line-height: 1.45; }
+.elog-mode-full .byline a { color: var(--link); }
+.elog-mode-full .copy { max-width: 68ch; margin: 0; color: var(--body); }
+.elog-mode-full .copy p { margin: 0; }
+.elog-mode-full .copy p + p { margin-top: 8px; }
+body.elog-workspace .page-content .copy h2 { margin: 16px 0 4px; font-size: 17px; line-height: 1.28; }
+.elog-mode-full .thumb small { margin-top: 4px; color: var(--muted); font: 11px/1.5 var(--mono); }
+.elog-plot-preview { border: 1px solid var(--line); border-radius: 2px; }
+@container logbook (max-width: 650px) {
+  .workspace-book-heading { display: block; margin-bottom: 12px; }
+  .elog-workspace .workspace-book-heading h1 { font-size: 26px; }
+  .workspace-book-heading .range { margin-top: 4px; }
+  .elog-list-toolbar.controls { gap: 12px; }
+  .elog-list-controls.tools { flex: 1 0 100%; }
+  .elog-list-controls .search { flex: 1; min-width: 0; }
+  .elog-list-controls .search input { width: 100%; }
+  .elog-list-controls .search::before { flex: 0 0 12px; }
+  .elog-list-modes.modes { display: grid; grid-template-columns: repeat(4,1fr); width: min(100%, 340px); }
+  .elog-list-modes.modes a { padding-inline: 4px; }
+  .elog-mode-full .record-main, .elog-mode-full .record-main.has-media { display: block; }
+  .elog-mode-full .stamp { flex-direction: row; align-items: baseline; padding: 12px 16px 0; gap: 10px; border: 0; background: transparent; }
+  .elog-mode-full .elog-record-preview { margin-top: 0; }
+  .elog-mode-full .thumb { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .elog-mode-full .elog-record-preview.thumb { margin-top: 8px; }
+  .elog-workspace .elog-mode-full .thumb img, .elog-mode-full .elog-plot-preview { width: 76px; height: 50px; }
+  .elog-mode-full .thumb small { margin: 0; }
+}

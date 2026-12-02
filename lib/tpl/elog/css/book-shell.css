@@ -1,0 +1,42 @@
+/* Native navigation groups and account menus. */
+.elog-workspace .workspace-action-row { min-height: 48px; gap: 4px 16px; padding-block: 4px; }
+.elog-workspace .workspace-book-actions { gap: 4px 16px; }
+.elog-workspace .workspace-section-links { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; border-left: 1px solid var(--elog-line); padding-left: 16px; }
+.elog-workspace .workspace-section-link { display: inline-flex; align-items: baseline; gap: 4px; border-radius: 4px; padding: 7px 10px; }
+.elog-workspace .workspace-section-link span { color: var(--elog-muted); font: 12px 'IBM Plex Mono', monospace; }
+.elog-workspace .workspace-section-link[aria-current] { background: var(--elog-paper); box-shadow: inset 0 -2px var(--elog-selected); font-weight: 700; }
+.elog-workspace .workspace-page-actions { border: 0; padding: 0; gap: 12px; }
+.elog-workspace .workspace-width { color: var(--elog-link); }
+.elog-workspace .workspace-menu { position: relative; }
+.elog-workspace .workspace-menu > summary { cursor: pointer; list-style: none; color: var(--elog-link); }
+.elog-workspace .workspace-menu > summary::-webkit-details-marker { display: none; }
+.elog-workspace .workspace-book-menu > summary { padding: 3px 8px; font-size: 20px; line-height: 1; }
+.elog-workspace .workspace-menu-panel { position: absolute; z-index: 10; right: 0; top: calc(100% + 4px); min-width: 180px; max-width: min(360px, calc(100vw - 32px)); padding: 6px; background: var(--elog-paper); border: 1px solid var(--elog-line); border-radius: 5px; box-shadow: 0 4px 16px #192a2924; }
+.elog-workspace .workspace-menu-panel a, .elog-workspace .workspace-menu-panel button, .elog-workspace .workspace-menu-panel > details > summary { display: block; width: 100%; padding: 7px 10px; color: var(--elog-body); text-align: left; font-size: 14px; cursor: pointer; white-space: normal; }
+.elog-workspace .workspace-menu-panel a:hover, .elog-workspace .workspace-menu-panel button:hover, .elog-workspace .workspace-menu-panel > details > summary:hover { background: var(--elog-subtle); }
+.elog-workspace .workspace-book-information { margin: 0; }
+.elog-workspace .workspace-book-information > div { max-height: 50vh; overflow: auto; padding: 8px 10px; overflow-wrap: anywhere; }
+.elog-workspace .workspace-book-information > div img { max-width: 100%; height: auto; }
+@media (max-width: 700px) {
+    .elog-workspace .workspace-site-nav { margin-left: auto; }
+    .elog-workspace .workspace-section-links { padding-left: 8px; }
+}
+.elog-workspace .workspace-mast-row > * { min-width: 0; }
+.elog-workspace .workspace-books a, .elog-workspace .workspace-user-menu > summary { overflow-wrap: anywhere; }
+.elog-workspace .workspace-menu > summary { color: var(--elog-link); }
+.elog-workspace .workspace-user-menu > summary { color: var(--elog-mast-subtext); }
+.elog-workspace .workspace-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; padding: 16px 0 24px; font-size: 12px; line-height: 1.5; text-align: left; }
+.elog-workspace .workspace-footer-brand { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+.elog-workspace .workspace-footer-brand strong { color: var(--elog-brand); font-size: 16px; }
+.elog-workspace .workspace-footer small { font-size: inherit; }
+
+@media (max-width: 490px) {
+    .workspace-action-row.action-links { gap: 2px 12px; }
+    .workspace-book-actions, .workspace-page-actions { display: contents; }
+    .workspace-action-row .workspace-section-links { order: 1; gap: 2px; padding-left: 0; border: 0; }
+    .workspace-action-row .workspace-section-links a { padding-inline: 5px; }
+    .workspace-page-actions > [data-print-view] { order: 1; margin-left: auto; }
+    .workspace-page-actions > .workspace-book-menu { margin-left: auto; }
+    .workspace-width { min-height: 36px; }
+    .workspace-book-menu .workspace-menu-panel { right: -50px; }
+}

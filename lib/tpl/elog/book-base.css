@@ -1,0 +1,49 @@
+.controls { justify-content: space-between; gap: 12px 24px; margin-bottom: 20px; flex-wrap: wrap; }
+.tools { gap: 8px; flex-wrap: wrap; }
+.search, select, .modes, .plain-button { border: 1px solid #b7bec5; border-radius: 5px; background: var(--paper); }
+.search { display: flex; align-items: center; padding-inline: 12px; min-height: 36px; gap: 10px; }
+.search::before { content: ""; width: 12px; height: 12px; border: 1.5px solid var(--muted); border-radius: 50%; }
+.search::after { content: ""; position: absolute; width: 6px; height: 1.5px; background: var(--muted); transform: translate(9px,5px) rotate(45deg); pointer-events: none; }
+.search:focus-within { outline: 2px solid var(--selected); outline-offset: 1px; }
+.search input { border: 0; outline: 0; width: 175px; min-width: 0; padding: 6px 0; font-size: 14px; background: transparent; }
+select { min-height: 36px; padding: 4px 8px; font-size: 14px; max-width: 100%; }
+.modes { padding: 2px; gap: 2px; }
+.modes a { color: var(--link); padding: 4px 12px; font-size: 13px; border-radius: 3px; text-align: center; }
+.modes a[aria-current="page"] { background: var(--selected); color: #fff; font-weight: 650; }
+.day { margin-top: 16px; }
+.day-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.date-label { font-family: inherit; font-size: 13px; font-weight: 650; color: var(--secondary); letter-spacing: .005em; }
+.day-head::after { content: ""; flex: 1; border-bottom: 1px solid var(--line); }
+.sheet { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; overflow: clip; }
+.record { display: grid; grid-template-columns: 104px minmax(0,1fr); }
+.record + .record { border-top: 1px solid var(--line); }
+.stamp { background: #f1f1f1; border-right: 1px solid var(--line); padding: 20px 16px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.number { font: 600 16px/1.4 var(--mono); color: var(--link); }
+.clock { font: 12px/1.5 var(--mono); color: var(--secondary); }
+.record-main { min-width: 0; padding: 20px 24px; display: grid; grid-template-columns: minmax(0,1fr); align-items: start; gap: 20px; }
+.record-main.has-media { grid-template-columns: minmax(0,1fr) 196px; }
+.tags { gap: 6px; flex-wrap: wrap; min-width: 0; margin-bottom: 8px; }
+.tag { display: inline-block; max-width: 100%; overflow-wrap: anywhere; padding: 1px 7px; font-size: 12px; line-height: 18px; color: #454d55; background: #e9ecef; border-radius: 5px; font-weight: 600; }
+.tag[data-tag="demo"] { background: #DDEBE6; color: #285640; }
+.tag[data-tag="root"] { background: #E0EAF7; color: #27466F; }
+.tag[data-tag="image"] { background: #F0E3F0; color: #653C63; }
+.tag[data-tag="qa"] { background: #F3E8CE; color: #624A1D; }
+.tag[data-tag="auto"] { background: #E4E8F2; color: #414D6D; }
+.tag[data-tag="test"] { background: #F6E4D9; color: #724329; }
+.tag[href]:hover { text-decoration: underline; }
+.active-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: -8px 0 12px; font-size: 13px; }
+.active-filters a { padding: 3px 8px; border: 1px solid var(--line); border-radius: 4px; background: white; }
+.result-count { color: var(--secondary); font-size: 13px; margin: -8px 0 12px; }
+.record h2 { margin: 0 0 8px; font-size: 22px; }
+.subject { color: var(--ink); }
+.record .subject { color: var(--link); }
+.copy { font-size: 15px; line-height: 1.6; color: var(--body); max-width: 68ch; overflow-wrap: anywhere; }
+.copy p + p, .copy ul { margin-top: 8px; }
+.copy ul { padding-left: 20px; margin-bottom: 0; }
+.copy h3 { margin-top: 16px; }
+.byline { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 12px; margin-top: 12px; }
+.byline span + span { border-left: 1px solid var(--line); padding-left: 12px; }
+.thumb { display: block; color: var(--muted); max-width: 100%; }
+.thumb img { display: block; width: 100%; height: 118px; border: 1px solid var(--line); border-radius: 4px; background: white; object-fit: contain; }
+.thumb.photo img { object-fit: cover; object-position: center 40%; }
+.thumb small { display: block; margin-top: 4px; text-align: left; font: 11px/1.5 var(--mono); overflow-wrap: anywhere; }
