@@ -110,6 +110,21 @@ div.dokuwiki div.toc header {
     margin-bottom: 0.5em;
 }
 
+.elog-full-entry-body > h1:first-child {
+    margin-top: 0;
+}
+
+.badge.elog-tag {
+    background-color: #e9ecef;
+    color: #454d55;
+}
+.badge.elog-tag[data-tag="demo"] { background-color: #ddebe6; color: #285640; }
+.badge.elog-tag[data-tag="root"] { background-color: #e0eaf7; color: #27466f; }
+.badge.elog-tag[data-tag="image"] { background-color: #f0e3f0; color: #653c63; }
+.badge.elog-tag[data-tag="qa"] { background-color: #f3e8ce; color: #624a1d; }
+.badge.elog-tag[data-tag="auto"] { background-color: #e4e8f2; color: #414d6d; }
+.badge.elog-tag[data-tag="test"] { background-color: #f6e4d9; color: #724329; }
+
 /* ELOG Specifics that might still be used inside wiki content */
 .elog_separator {
     border-top: 2px solid #0000AA;

@@ -170,7 +170,7 @@ function elog_render_view_metadata() {
     } else {
         foreach ($tag_list as $t) {
             $url = wl($filter_base_id, ['filter_tag' => $t]);
-            echo '<a href="' . $url . '" class="badge bg-light text-dark border me-1 text-decoration-none">' . hsc($t) . '</a>';
+            echo '<a href="' . $url . '" class="badge elog-tag me-1 text-decoration-none" data-tag="' . hsc(strtolower($t)) . '">' . hsc($t) . '</a>';
         }
     }
     echo '</td>';
@@ -493,13 +493,15 @@ function elog_render_list() {
                  $tag_list = array_map('trim', explode(',', $page['tags']));
                  echo '<div class="mb-2">';
                  foreach ($tag_list as $t) {
-                     if ($t !== '') echo '<span class="badge bg-info text-dark me-1">' . hsc($t) . '</span>';
+                     if ($t !== '') echo '<span class="badge elog-tag me-1" data-tag="' . hsc(strtolower($t)) . '">' . hsc($t) . '</span>';
                  }
                  echo '</div>';
              }
              // Render content without metadata headers (Type, Category, Tags, Subject)
              $raw = elog_get_entry_data($page['full_id'])['wikitext'];
+             echo '<div class="elog-full-entry-body">';
              echo p_render('xhtml', p_get_instructions($raw), $info);
+             echo '</div>';
              // Attached images
              elog_render_attachments_inline($page['full_id']);
              echo '</div>';
@@ -1240,7 +1242,7 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
     echo '<small class="text-muted">Available Tags (click to add):</small><br>';
     echo '<div id="available_tags_list">';
     foreach ($tags as $tag) {
-        echo '<span class="badge bg-light text-dark border me-1 tag-suggestion" style="cursor:pointer;" data-tag="' . hsc($tag) . '" onclick="addTag(this.dataset.tag)">' . hsc($tag) . '</span>';
+        echo '<button type="button" class="badge elog-tag border-0 me-1 tag-suggestion" data-tag="' . hsc(strtolower($tag)) . '" onclick="addTag(this.textContent)">' . hsc($tag) . '</button>';
     }
     echo '</div>';
     echo '</div>';
@@ -1434,7 +1436,7 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
         function removeButton(label, onClick) {
             var button = document.createElement("button");
             button.type = "button";
-            button.className = "btn-close btn-close-white ms-1";
+            button.className = "btn-close ms-1";
             button.setAttribute("aria-label", label);
             button.addEventListener("click", onClick);
             return button;
@@ -1448,7 +1450,8 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
             chips.forEach(function(chip) { chip.remove(); });
             currentTags.forEach(function(tag) {
                 var chip = document.createElement("span");
-                chip.className = "tag-chip badge bg-primary me-1 d-flex align-items-center";
+                chip.className = "tag-chip badge elog-tag me-1 d-flex align-items-center";
+                chip.dataset.tag = tag.toLowerCase();
                 chip.style.fontSize = "0.9em";
                 chip.textContent = tag;
                 chip.appendChild(removeButton("Remove tag " + tag, function() { removeTag(tag); }));
@@ -1483,7 +1486,12 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
                 matches.forEach(function(match) {
                     var item = document.createElement("a");
                     item.className = "list-group-item list-group-item-action";
-                    item.href = "#"; item.textContent = match;
+                    item.href = "#";
+                    var chip = document.createElement("span");
+                    chip.className = "badge elog-tag";
+                    chip.dataset.tag = match.toLowerCase();
+                    chip.textContent = match;
+                    item.appendChild(chip);
                     item.onclick = function(e) { e.preventDefault(); addTag(match); };
                     suggestionsBox.appendChild(item);
                 });
@@ -1831,7 +1839,9 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
                 badge.style.fontSize = '0.8em';
                 var plotLabel = typeof plotKey === 'string' ? plotKey : plotKey.suffix + ':' + plotKey.path;
                 badge.textContent = plotLabel;
-                badge.appendChild(removeButton("Remove plot " + plotLabel, function() { removeRootPlot(i); }));
+                var removePlotButton = removeButton("Remove plot " + plotLabel, function() { removeRootPlot(i); });
+                removePlotButton.classList.add("btn-close-white");
+                badge.appendChild(removePlotButton);
                 container.appendChild(badge);
             });
         }
