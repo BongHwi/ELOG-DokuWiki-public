@@ -2054,6 +2054,7 @@ function elog_render_entry_root_plots($id, $plots, $preview = false) {
     $ns = getNS($id);
     $number = noNS($id);
     $files = elog_attachment_files($ns)[$number] ?? [];
+    $entry_link = $preview ? '<a href="' . wl($id, elog_list_state()) . '">View ROOT attachments</a>' : '';
     $root_files = [];
     foreach ($files as $file) {
         $name = $file['name'];
@@ -2078,16 +2079,30 @@ function elog_render_entry_root_plots($id, $plots, $preview = false) {
             }
         } else {
             if (preg_match_all('/\.root:/i', $plot) > 1) {
+                if ($preview) {
+                    echo $entry_link;
+                    continue;
+                }
                 $names = $root_files ? array_merge(...array_values($root_files)) : [];
                 echo '<div><code>' . hsc($plot) . '</code></div>';
                 elog_root_download_choices($ns, $names, 'This old plot list has ambiguous separators. Review the original ROOT files.');
                 continue;
             }
-            if (!preg_match('/^(.+?\.root):(.*)$/i', $plot, $parts)) continue;
+            if (!preg_match('/^(.+?\.root):(.*)$/i', $plot, $parts)) {
+                echo $entry_link;
+                continue;
+            }
             $filename = trim($parts[1]);
             $path = trim($parts[2]);
-            if ($filename === '' || $path === '') continue;
+            if ($filename === '' || $path === '') {
+                echo $entry_link;
+                continue;
+            }
             $matches = $root_files[cleanID($filename)] ?? [];
+        }
+        if ($preview && count($matches) !== 1) {
+            echo $entry_link;
+            continue;
         }
         echo '<div class="' . ($preview ? 'elog-plot-preview' : 'mb-3') . '">';
         if (!$preview) echo '<div class="small mb-1"><strong>' . hsc($filename) . '</strong> : <code>' . hsc($path) . '</code></div>';

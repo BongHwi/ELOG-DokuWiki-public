@@ -110,6 +110,9 @@ label='Ambiguous legacy list has no automatic plot target'
 check sh -c '! grep -q "data-elog-root-url=" "$1"' _ "$work/old-list"
 label='Both source files can be downloaded from an ambiguous old list'
 check sh -c 'grep -Eq "2_12_0_instrument_1.root[^\"]*\" download" "$1" && grep -Eq "2_13_0_1.root[^\"]*\" download" "$1"' _ "$work/old-list"
+curl -fsS "$base?id=oldplots:start&mode=full&find_id=2" > "$work/old-list-preview"
+label='Full view links to the entry without expanding ambiguous ROOT metadata'
+check sh -c 'grep -Eq "href=\"[^\"]*oldplots(%3A|:)2[^\"]*\">View ROOT attachments</a>" "$1" && ! grep -Fq "This old plot list has ambiguous separators" "$1"' _ "$work/old-list-preview"
 
 # Even two syntactically complete fragments can also name one object with
 # punctuation in its path. The old text cannot distinguish these meanings.
