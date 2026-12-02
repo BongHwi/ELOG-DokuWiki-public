@@ -126,147 +126,92 @@ function elog_get_existing_metadata($ns) {
     );
 }
 
-/**
- * Render Metadata Table for View Page
- */
-function elog_render_view_metadata() {
-    global $ID, $conf;
-    
-    $data = elog_get_entry_data($ID);
-    $type = $data['type'];
-    $category = $data['category'];
-    $tag_list = array_filter(array_map('trim', explode(',', $data['tags'])), 'strlen');
-    $subject = $data['subject'] ?: (p_get_metadata($ID, 'title') ?: noNS($ID));
-
-    // Base ID for filters (current namespace start page)
-    $filter_base_id = getNS($ID) . ':' . $conf['start'];
-    
-    echo '<div class="card mb-3 shadow-sm">';
-    echo '<div class="card-body p-2">';
-    echo '<table class="table table-borderless table-sm mb-0">';
-    echo '<tr>';
-    
-    // Subject
-    echo '<td style="width: auto;"><strong>Subject:</strong> ';
-    echo '<span class="fw-bold">' . hsc($subject) . '</span>';
-    echo '</td>';
-    
-    // Type
-    echo '<td style="width: auto;"><strong>Type:</strong> ';
-    $url = wl($filter_base_id, ['filter_type' => $type]);
-    echo '<a href="' . $url . '" class="badge bg-secondary text-decoration-none">' . hsc($type) . '</a>';
-    echo '</td>';
-    
-    // Category
-    echo '<td style="width: auto;"><strong>Category:</strong> ';
-    $url = wl($filter_base_id, ['filter_category' => $category]);
-    echo '<a href="' . $url . '" class="badge bg-info text-dark text-decoration-none">' . hsc($category) . '</a>';
-    echo '</td>';
-    
-    // Tags
-    echo '<td style="width: auto;"><strong>Tags:</strong> ';
-    if (empty($tag_list)) {
-        echo '<span class="text-muted small">None</span>';
-    } else {
-        foreach ($tag_list as $t) {
-            $url = wl($filter_base_id, ['filter_tag' => $t]);
-            echo '<a href="' . $url . '" class="badge elog-tag me-1 text-decoration-none" data-tag="' . hsc(strtolower($t)) . '">' . hsc($t) . '</a>';
-        }
+/** List state accepted by both list and entry pages. */
+function elog_list_state() {
+    global $INPUT;
+    $state = [];
+    foreach (['mode', 'find_id', 'filter_author', 'filter_type', 'filter_category', 'filter_tag', 'filter_year', 'filter_month', 'limit'] as $key) {
+        $value = $INPUT->get->str($key);
+        if ($value !== '') $state[$key] = $value;
     }
-    echo '</td>';
-    
-    echo '</tr>';
-    echo '</table>';
-    echo '</div></div>';
+    return $state;
 }
 
-/**
- * Render the ELOG control bar (Search/Filter/Pagination)
- */
-function elog_render_controls($categories, $years, $current_filters) {
+/** DokuWiki's wl() returns an HTML-escaped URL by default. */
+function elog_filter_link($base, $key, $value, $label, $class = '') {
+    $params = elog_list_state();
+    $params[$key] = $value;
+    return '<a' . ($class !== '' ? ' class="' . $class . '"' : '') . ' href="' . wl($base, $params) . '">' . hsc($label) . '</a>';
+}
+
+function elog_tag_link($base, $tag) {
+    $params = elog_list_state();
+    $params['filter_tag'] = $tag;
+    return '<a class="badge elog-tag" data-tag="' . hsc(strtolower($tag)) . '" href="' . wl($base, $params) . '">' . hsc($tag) . '</a>';
+}
+
+/** Render collapsible metadata for a readable entry. */
+function elog_render_view_metadata() {
+    global $ID, $conf;
+    $data = elog_get_entry_data($ID);
+    $meta = p_get_metadata($ID);
+    $author = elog_meta_author($meta, $data['author']);
+    $base = getNS($ID) . ':' . $conf['start'];
+    echo '<details class="elog-entry-details" open><summary>Entry details</summary><dl>';
+    $created = $meta['date']['created'] ?? filemtime(wikiFN($ID));
+    echo '<div><dt>ID</dt><dd>#' . hsc(noNS($ID)) . '</dd></div>';
+    echo '<div><dt>Date</dt><dd><time datetime="' . date('c', $created) . '">' . date('Y-m-d H:i:s', $created) . '</time></dd></div>';
+    foreach (['Author' => ['filter_author', $author], 'Type' => ['filter_type', $data['type']], 'Category' => ['filter_category', $data['category']]] as $label => $field) {
+        echo '<div><dt>' . $label . '</dt><dd>' . ($field[1] !== '' ? elog_filter_link($base, $field[0], $field[1], $field[1]) : '—') . '</dd></div>';
+    }
+    echo '<div><dt>Tags</dt><dd class="elog-tags">';
+    $tags = array_filter(array_map('trim', explode(',', $data['tags'])), 'strlen');
+    if (!$tags) echo 'None';
+    foreach ($tags as $tag) echo elog_tag_link($base, $tag);
+    echo '</dd></div></dl></details>';
+}
+
+/** Render list filters; retain the legacy find_id input name. */
+function elog_render_controls($pages, $years, $current_filters) {
     global $ID;
-    
-    $months = array('01','02','03','04','05','06','07','08','09','10','11','12');
-    $limits = array(20, 50, 100, 200);
-    
-    echo '<div class="card mb-3 bg-light">';
-    echo '<div class="card-body p-2">';
-    echo '<form action="' . wl($ID) . '" method="get" class="row g-2 align-items-center mb-0">';
-    echo '<input type="hidden" name="id" value="' . $ID . '" />';
-    echo '<input type="hidden" name="mode" value="' . ($current_filters['mode'] ?? 'summary') . '" />';
-    if (!empty($current_filters['filter_tag'])) {
-        echo '<input type="hidden" name="filter_tag" value="' . hsc($current_filters['filter_tag']) . '" />';
-    }
-    if (!empty($current_filters['filter_type'])) {
-        echo '<input type="hidden" name="filter_type" value="' . hsc($current_filters['filter_type']) . '" />';
-    }
-    
-    // Find ID
-    echo '<div class="col-auto">';
-    echo '<label class="visually-hidden">Find ID</label>';
-    echo '<div class="input-group input-group-sm">';
-    echo '<span class="input-group-text">ID</span>';
-    echo '<input type="text" name="find_id" class="form-control" placeholder="Jump to..." value="' . hsc($current_filters['find_id']) . '" size="5">';
-    echo '</div></div>';
-    
-    // Category Filter
-    echo '<div class="col-auto">';
-    echo '<select name="filter_category" class="form-select form-select-sm">';
-    echo '<option value="">All Categories</option>';
-    foreach ($categories as $cat) {
-        $selected = ($current_filters['filter_category'] == $cat) ? 'selected="selected"' : '';
-        echo '<option value="' . hsc($cat) . '" ' . $selected . '>' . hsc($cat) . '</option>';
-    }
-    echo '</select></div>';
-    
-    // Date Filter
-    echo '<div class="col-auto">';
-    echo '<div class="input-group input-group-sm">';
-    echo '<select name="filter_year" class="form-select"><option value="">Year</option>';
-    foreach ($years as $y) {
-        $selected = ($current_filters['filter_year'] == $y) ? 'selected="selected"' : '';
-        echo '<option value="' . $y . '" ' . $selected . '>' . $y . '</option>';
-    }
-    echo '</select>';
-    echo '<select name="filter_month" class="form-select"><option value="">Mon</option>';
-    foreach ($months as $m) {
-        $selected = ($current_filters['filter_month'] == $m) ? 'selected="selected"' : '';
-        echo '<option value="' . $m . '" ' . $selected . '>' . $m . '</option>';
-    }
-    echo '</select></div></div>';
-    
-    // Entries per page
-    echo '<div class="col-auto ms-auto">';
-    echo '<div class="input-group input-group-sm">';
-    echo '<span class="input-group-text">Show</span>';
-    echo '<select name="limit" class="form-select">';
-    foreach ($limits as $l) {
-        $selected = ($current_filters['limit'] == $l) ? 'selected="selected"' : '';
-        echo '<option value="' . $l . '" ' . $selected . '>' . $l . '</option>';
-    }
-    echo '<option value="all" ' . ($current_filters['limit'] == 'all' ? 'selected="selected"' : '') . '>All</option>';
-    echo '</select>';
-    echo '</div></div>';
-    
-    echo '<div class="col-auto">';
-    echo '<button type="submit" class="btn btn-sm btn-primary">Go</button>';
-    echo '</div>';
-    
-    echo '</form>';
-    
-    // Show active filters (Type/Tag) if any
-    if (!empty($current_filters['filter_tag']) || !empty($current_filters['filter_type'])) {
-        echo '<div class="mt-2 small">';
-        if (!empty($current_filters['filter_type'])) {
-             echo '<span class="me-2">Type: <strong>' . hsc($current_filters['filter_type']) . '</strong> <a href="' . wl($ID, array_diff_key($_GET, ['filter_type' => ''])) . '" class="text-danger">&times;</a></span>';
+    $options = ['filter_author' => [], 'filter_type' => [], 'filter_category' => [], 'filter_tag' => []];
+    foreach ($pages as $page) {
+        foreach (['filter_author' => 'author', 'filter_type' => 'type', 'filter_category' => 'category'] as $key => $field) {
+            if ($page[$field] !== '') $options[$key][] = $page[$field];
         }
-        if (!empty($current_filters['filter_tag'])) {
-             echo '<span class="me-2">Tag: <strong>' . hsc($current_filters['filter_tag']) . '</strong> <a href="' . wl($ID, array_diff_key($_GET, ['filter_tag' => ''])) . '" class="text-danger">&times;</a></span>';
+        foreach (array_filter(array_map('trim', explode(',', $page['tags'])), 'strlen') as $tag) $options['filter_tag'][] = $tag;
+    }
+    echo '<form action="' . wl($ID) . '" method="get" class="elog-list-controls">';
+    echo '<input type="hidden" name="id" value="' . hsc($ID) . '"><input type="hidden" name="mode" value="' . hsc($current_filters['mode']) . '">';
+    echo '<label class="elog-find">Find <input type="search" name="find_id" placeholder="ID or subject" value="' . hsc($current_filters['find_id']) . '"></label>';
+    echo '<button type="submit">Apply</button>';
+    $filter_labels = ['filter_author' => 'Author', 'filter_type' => 'Type', 'filter_category' => 'Category', 'filter_tag' => 'Tag', 'filter_year' => 'Year', 'filter_month' => 'Month'];
+    $active_filters = array_filter(array_intersect_key($current_filters, $filter_labels), 'strlen');
+    echo '<details class="elog-filter-details"><summary>Filters' . ($active_filters ? ' (' . count($active_filters) . ')' : '') . '</summary><div class="elog-filter-fields">';
+    foreach (['filter_author' => 'Author', 'filter_type' => 'Type', 'filter_category' => 'Category', 'filter_tag' => 'Tag'] as $key => $label) {
+        $values = array_unique($options[$key]); natcasesort($values);
+        echo '<label>' . $label . ' <select name="' . $key . '"><option value="">All</option>';
+        foreach ($values as $value) echo '<option value="' . hsc($value) . '"' . ($current_filters[$key] === $value ? ' selected' : '') . '>' . hsc($value) . '</option>';
+        echo '</select></label>';
+    }
+    echo '<label>Year <select name="filter_year"><option value="">All</option>';
+    foreach ($years as $year) echo '<option value="' . hsc($year) . '"' . ($current_filters['filter_year'] === $year ? ' selected' : '') . '>' . hsc($year) . '</option>';
+    echo '</select></label><label>Month <select name="filter_month"><option value="">All</option>';
+    foreach (range(1, 12) as $month) { $m = sprintf('%02d', $month); echo '<option value="' . $m . '"' . ($current_filters['filter_month'] === $m ? ' selected' : '') . '>' . $m . '</option>'; }
+    echo '</select></label><label>Show <select name="limit">';
+    foreach (['20', '50', '100', '200', 'all'] as $limit) echo '<option value="' . $limit . '"' . ($current_filters['limit'] === $limit ? ' selected' : '') . '>' . ($limit === 'all' ? 'All' : $limit) . '</option>';
+    echo '</select></label></div></details>';
+    if ($active_filters) {
+        echo '<div class="elog-active-filters" aria-label="Active filters">';
+        foreach ($active_filters as $key => $value) {
+            $params = elog_list_state();
+            unset($params[$key]);
+            $description = $filter_labels[$key] . ': ' . $value;
+            echo '<a href="' . wl($ID, $params) . '" aria-label="Remove ' . hsc($description) . '">' . hsc($description) . ' ×</a>';
         }
         echo '</div>';
     }
-    
-    echo '</div></div>';
+    echo '</form>';
 }
 
 /**
@@ -355,188 +300,107 @@ function elog_build_threaded_list($pages) {
 /**
  * Render the ELOG list
  */
-function elog_render_list() {
-    global $ID;
-    
-    global $INPUT;
+function elog_render_list($print = false) {
+    global $ID, $INPUT;
     $all_pages = elog_get_pages(getNS($ID));
-    $mode = $INPUT->get->str('mode', 'summary');
-    if (!in_array($mode, ['summary', 'threaded', 'full'], true)) $mode = 'summary';
-    $find_id = $INPUT->get->str('find_id');
-    $filter_category = $INPUT->get->str('filter_category');
-    $filter_type = $INPUT->get->str('filter_type');
-    $filter_tag = $INPUT->get->str('filter_tag');
-    $filter_year = $INPUT->get->str('filter_year');
-    $filter_month = $INPUT->get->str('filter_month');
-    $limit = $INPUT->get->str('limit', '20');
-    if (!in_array($limit, ['20', '50', '100', '200', 'all'], true)) $limit = '20';
-    $page_size = $limit === 'all' ? max(1, count($all_pages)) : (int) $limit;
-    $page_num = $INPUT->get->int('page', 1);
-    $years = array_unique(array_map(function ($page) {
-        return date('Y', $page['date']);
-    }, $all_pages));
-    rsort($years);
-
-    // Extract Categories for dropdown
-    $categories = array_unique(array_map(function($p) { return $p['category']; }, $all_pages));
-    sort($categories);
-    
-    // Filter Logic
-    $filtered_pages = array_filter($all_pages, function($p) use ($find_id, $filter_category, $filter_type, $filter_tag, $filter_year, $filter_month) {
-        // ID Filter
-        if ($find_id !== '' && stripos($p['id'], $find_id) === false) return false;
-        
-        // Category Filter
-        if (!empty($filter_category) && $p['category'] != $filter_category) return false;
-        
-        // Type Filter
-        if (!empty($filter_type) && $p['type'] != $filter_type) return false;
-        
-        // Tag Filter (contains)
-        if (!empty($filter_tag)) {
-            // Check if tag exists in comma-separated list
-            $ptags = array_map('trim', explode(',', $p['tags']));
-            if (!in_array($filter_tag, $ptags)) return false;
+    $state = array_merge(array_fill_keys(['find_id', 'filter_author', 'filter_type', 'filter_category', 'filter_tag', 'filter_year', 'filter_month'], ''), ['mode' => 'summary', 'limit' => '20'], elog_list_state());
+    if (!in_array($state['mode'], ['summary', 'compact', 'threaded', 'full'], true)) $state['mode'] = 'summary';
+    if (!in_array($state['limit'], ['20', '50', '100', '200', 'all'], true)) $state['limit'] = '20';
+    $filtered = array_values(array_filter($all_pages, function($p) use ($state) {
+        if ($state['find_id'] !== '' && stripos($p['id'], $state['find_id']) === false && stripos($p['subject'], $state['find_id']) === false) return false;
+        foreach (['filter_author' => 'author', 'filter_type' => 'type', 'filter_category' => 'category'] as $key => $field) {
+            if ($state[$key] !== '' && $p[$field] !== $state[$key]) return false;
         }
-        
-        // Date Filter
-        if (!empty($filter_year) && date('Y', $p['date']) != $filter_year) return false;
-        if (!empty($filter_month) && date('m', $p['date']) != $filter_month) return false;
-        
+        if ($state['filter_tag'] !== '' && !in_array($state['filter_tag'], array_map('trim', explode(',', $p['tags'])), true)) return false;
+        if ($state['filter_year'] !== '' && date('Y', $p['date']) !== $state['filter_year']) return false;
+        if ($state['filter_month'] !== '' && date('m', $p['date']) !== $state['filter_month']) return false;
         return true;
-    });
-    
-    // Build threaded list if in threaded mode (before pagination)
-    if ($mode == 'threaded') {
-        $filtered_pages = elog_build_threaded_list($filtered_pages);
+    }));
+    if ($state['mode'] === 'threaded') $filtered = elog_build_threaded_list($filtered);
+    $total = count($filtered);
+    $size = $state['limit'] === 'all' ? max(1, $total) : (int)$state['limit'];
+    $total_pages = (int)ceil($total / $size);
+    $page_num = max(1, min(max(1, $total_pages), $INPUT->get->int('page', 1)));
+    $display = $print ? $filtered : array_slice($filtered, ($page_num - 1) * $size, $size);
+    if ($print) {
+        $active_filters = [];
+        foreach (['find_id' => 'Find', 'filter_author' => 'Author', 'filter_type' => 'Type', 'filter_category' => 'Category', 'filter_tag' => 'Tag', 'filter_year' => 'Year', 'filter_month' => 'Month'] as $key => $label) {
+            if ($state[$key] !== '') $active_filters[] = hsc($label . ': ' . $state[$key]);
+        }
+        echo '<p class="elog-print-filters">' . ($active_filters ? implode(' · ', $active_filters) : 'All entries') . ' — ' . $total . ' entr' . ($total === 1 ? 'y' : 'ies') . '</p>';
+    } else {
+        $years = array_unique(array_map(function($p) { return date('Y', $p['date']); }, $all_pages)); rsort($years);
+        elog_render_controls($all_pages, $years, $state);
+        echo '<nav class="elog-list-modes" aria-label="Display mode">';
+        foreach (['full' => 'Full', 'summary' => 'Summary', 'compact' => 'Compact', 'threaded' => 'Threaded'] as $mode => $label) {
+            $params = elog_list_state(); $params['mode'] = $mode;
+            echo '<a href="' . wl($ID, $params) . '"' . ($state['mode'] === $mode ? ' aria-current="page"' : '') . '>' . $label . '</a>';
+        }
+        echo '<span class="elog-result-count">' . $total . ' entr' . ($total === 1 ? 'y' : 'ies') . '</span></nav>';
     }
-
-    // Pagination Logic
-    $total_entries = count($filtered_pages);
-    $total_pages = ceil($total_entries / $page_size);
-    if ($page_num > $total_pages) $page_num = $total_pages;
-    if ($page_num < 1) $page_num = 1;
-
-    $offset = ($page_num - 1) * $page_size;
-    $display_pages = array_slice($filtered_pages, $offset, $page_size);
-    
-    // Render
-    elog_render_controls($categories, $years, compact('mode', 'find_id', 'filter_category', 'filter_type', 'filter_tag', 'filter_year', 'filter_month', 'limit'));
-    
-    // Mode Switcher
-    echo '<div class="mb-2">';
-    echo '<span class="fw-bold me-2">Mode:</span>';
-    $modes = ['full' => 'Full', 'summary' => 'Summary', 'threaded' => 'Threaded'];
-    $links = [];
-    foreach ($modes as $m => $label) {
-        if ($mode == $m) {
-            $links[] = '<span class="text-dark fw-bold">' . $label . '</span>';
+    if (!$display) { echo '<p class="elog-empty">No matching entries found.</p>'; return; }
+    $attachments = elog_attachment_files(getNS($ID));
+    echo '<div class="elog-records elog-mode-' . hsc($state['mode']) . '">';
+    $previous_day = null;
+    foreach ($display as $page) {
+        $entry_url = wl($page['full_id'], elog_list_state());
+        $depth = $state['mode'] === 'threaded' ? ($page['thread_depth'] ?? 0) : 0;
+        $day = date('Y-m-d', $page['date']);
+        if ($day !== $previous_day) {
+            echo '<h2 class="elog-record-day"><time datetime="' . $day . '">' . date('D, M j, Y', $page['date']) . '</time></h2>';
+            $previous_day = $day;
+        }
+        echo '<article class="elog-record"><div class="elog-record-stamp"><time datetime="' . date('c', $page['date']) . '">' . date('H:i:s', $page['date']) . '</time><a href="' . $entry_url . '">#' . hsc($page['id']) . '</a></div>';
+        echo '<div class="elog-record-main"' . ($depth ? ' style="--thread-depth:' . (int)$depth . '"' : '') . '><div class="elog-record-title">';
+        if ($depth) echo '<span aria-hidden="true">↳ </span>';
+        echo '<a href="' . $entry_url . '">' . hsc($page['subject']) . '</a>';
+        $count = count($attachments[$page['id']] ?? []);
+        if ($count) echo ' <span class="elog-attachment-indicator" title="' . $count . ' attachment' . ($count === 1 ? '' : 's') . '">📎 ' . $count . '</span>';
+        if (!empty($page['reply_count'])) echo ' <span class="elog-replies">' . (int)$page['reply_count'] . ' replies</span>';
+        echo ' <span class="elog-tags">';
+        foreach (array_filter(array_map('trim', explode(',', $page['tags'])), 'strlen') as $tag) {
+            echo elog_tag_link($ID, $tag);
+        }
+        echo '</span>';
+        echo '</div><div class="elog-record-meta">';
+        foreach (['author' => 'filter_author', 'type' => 'filter_type', 'category' => 'filter_category'] as $field => $key) {
+            if ($page[$field] !== '') echo elog_filter_link($ID, $key, $page[$field], $page[$field]) . ' ';
+        }
+        echo '</div>';
+        if (!$print && $state['mode'] === 'compact') {
+            echo '</div></article>';
+            continue;
+        }
+        $data = elog_get_entry_data($page['full_id']);
+        $info = [];
+        if (!$print && $state['mode'] !== 'full') {
+            echo '<details class="elog-record-body"><summary>Show entry</summary>';
+        }
+        echo '<div class="elog-full-entry-body">' . p_render('xhtml', p_get_instructions($data['content']), $info) . '</div>';
+        if ($print || $state['mode'] === 'full') {
+            elog_render_attachments_inline($page['full_id']);
+            elog_render_root_plots($page['full_id']);
         } else {
-            $links[] = '<a href="' . wl($ID, array_merge($_GET, ['mode' => $m])) . '">' . $label . '</a>';
+            echo '<a href="' . $entry_url . '">Open entry and attachments</a></details>';
         }
+        if ($print && $count) {
+            echo '<div class="elog-print-attachments">Attachments: ';
+            $links = [];
+            foreach ($attachments[$page['id']] as $file) {
+                $links[] = '<a href="' . ml(getNS($ID) . ':' . $file['name']) . '">' . hsc($file['name']) . '</a>';
+            }
+            echo implode(', ', $links) . '</div>';
+        }
+        echo '</div></article>';
     }
-    echo implode(' | ', $links);
     echo '</div>';
-
-    if (empty($display_pages)) {
-        echo '<div class="alert alert-info">No matching entries found.</div>';
-        return;
-    }
-
-    echo '<div class="table-responsive">';
-    echo '<table class="table table-striped table-bordered table-hover table-sm">';
-    
-    // Header
-    echo '<thead class="table-light">';
-    echo '<tr>';
-    echo '<th style="width: 5%">ID</th>';
-    echo '<th style="width: 15%">Date</th>';
-    echo '<th style="width: 10%">Author</th>';
-    echo '<th style="width: 10%">Type</th>';
-    echo '<th style="width: 10%">Category</th>';
-    echo '<th style="width: 50%">Subject</th>';
-    echo '</tr>';
-    echo '</thead><tbody>';
-    
-    foreach ($display_pages as $page) {
-        $dateStr = date('D M d H:i:s Y', $page['date']);
-        
-        echo '<tr>';
-        echo '<td class="text-center"><a href="' . wl($page['full_id']) . '">' . hsc($page['id']) . '</a></td>';
-        echo '<td class="text-nowrap">' . $dateStr . '</td>';
-        echo '<td>' . hsc($page['author']) . '</td>';
-        echo '<td>' . hsc($page['type']) . '</td>';
-        echo '<td>' . hsc($page['category']) . '</td>';
-        echo '<td>';
-        $thread_depth = $page['thread_depth'] ?? 0;
-        if ($thread_depth > 0 && $mode == 'threaded') {
-            echo '<span class="thread-indent" style="padding-left:' . ($thread_depth * 20) . 'px">';
-            echo '<span class="text-muted">└</span> ';
-        }
-        echo '<a href="' . wl($page['full_id']) . '">' . hsc($page['subject']) . '</a>';
-        $reply_count = $page['reply_count'] ?? 0;
-        if ($reply_count > 0 && $mode == 'threaded') {
-            echo ' <span class="badge bg-info text-dark reply-badge">' . $reply_count . ' repl' . ($reply_count == 1 ? 'y' : 'ies') . '</span>';
-        }
-        if ($thread_depth > 0 && $mode == 'threaded') {
-            echo '</span>';
-        }
-        echo '</td>';
-        echo '</tr>';
-        
-        // Full Content
-        if ($mode == 'full') {
-             echo '<tr><td colspan="6" class="p-3 bg-white">';
-             echo '<div class="border rounded p-3 bg-light">';
-             // Tags
-             if (!empty($page['tags'])) {
-                 $tag_list = array_map('trim', explode(',', $page['tags']));
-                 echo '<div class="mb-2">';
-                 foreach ($tag_list as $t) {
-                     if ($t !== '') echo '<span class="badge elog-tag me-1" data-tag="' . hsc(strtolower($t)) . '">' . hsc($t) . '</span>';
-                 }
-                 echo '</div>';
-             }
-             // Render content without metadata headers (Type, Category, Tags, Subject)
-             $raw = elog_get_entry_data($page['full_id'])['wikitext'];
-             echo '<div class="elog-full-entry-body">';
-             echo p_render('xhtml', p_get_instructions($raw), $info);
-             echo '</div>';
-             // Attached images
-             elog_render_attachments_inline($page['full_id']);
-             echo '</div>';
-             echo '</td></tr>';
-        }
-    }
-    echo '</tbody></table></div>';
-    
-    // Pagination Controls
-    if ($total_pages > 1) {
-        echo '<nav aria-label="Page navigation">';
-        echo '<ul class="pagination pagination-sm justify-content-end">';
-        
-        // Previous
-        $prevClass = ($page_num <= 1) ? 'disabled' : '';
-        echo '<li class="page-item ' . $prevClass . '">';
-        echo '<a class="page-link" href="' . wl($ID, array_merge($_GET, array('page' => $page_num - 1))) . '">Previous</a>';
-        echo '</li>';
-        
-        // Page Numbers
-        // Simple range for now, could be improved for many pages
+    if (!$print && $total_pages > 1) {
+        echo '<nav class="elog-pagination" aria-label="Page navigation">';
         for ($i = 1; $i <= $total_pages; $i++) {
-            $activeClass = ($i == $page_num) ? 'active' : '';
-            echo '<li class="page-item ' . $activeClass . '">';
-            echo '<a class="page-link" href="' . wl($ID, array_merge($_GET, array('page' => $i))) . '">' . $i . '</a>';
-            echo '</li>';
+            $params = elog_list_state(); $params['page'] = $i;
+            echo '<a href="' . wl($ID, $params) . '"' . ($i === $page_num ? ' aria-current="page"' : '') . '>' . $i . '</a>';
         }
-        
-        // Next
-        $nextClass = ($page_num >= $total_pages) ? 'disabled' : '';
-        echo '<li class="page-item ' . $nextClass . '">';
-        echo '<a class="page-link" href="' . wl($ID, array_merge($_GET, array('page' => $page_num + 1))) . '">Next</a>';
-        echo '</li>';
-        
-        echo '</ul></nav>';
+        echo '</nav>';
     }
 }
 

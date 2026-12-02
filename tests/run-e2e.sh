@@ -41,7 +41,7 @@ if ! $workflows_only; then
     docker exec -e E2E_PW="$PW" "$NAME" bash /tmp/elog-tests/e2e-checks.sh http://127.0.0.1/doku.php /var/www/html /tmp/e2e-report.txt || rc=1
     docker exec "$NAME" cat /tmp/e2e-report.txt >> "$REPORT"
 fi
-for workflow in logbook edit media root archive; do
+for workflow in logbook edit media root archive workspace; do
     docker exec -e E2E_PW="$PW" "$NAME" bash "/tmp/elog-tests/$workflow-workflows.sh" | tee -a "$REPORT" || rc=1
 done
 docker exec -e ELOG_URL=http://127.0.0.1 -e ELOG_USER=e2e_member -e ELOG_PASS="$PW" "$NAME" \
