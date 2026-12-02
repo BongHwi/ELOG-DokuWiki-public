@@ -14,6 +14,10 @@ has() { grep -Fq -- "$1" "$2"; }
 curl -fsS -c "$work/admin" --data-urlencode do=login --data-urlencode id=start --data-urlencode u=e2e_admin --data-urlencode "p=$E2E_PW" "$base" > /dev/null
 curl -fsS -b "$work/admin" "$base?id=workflow:81" > "$work/display"
 delete_digest=$(sed -n 's/.*name="source_digest" value="\([^"]*\)".*/\1/p' "$work/display" | head -1)
+label='Entry opens in the shared document sheet'; check has '<article class="detail sheet workspace-entry">' "$work/display"
+label='The document header owns entry actions'; check has 'class="entry-actions" aria-label="Entry actions"' "$work/display"
+label='The document has a collapsible metadata panel'; check has '<details class="entry-panel" open>' "$work/display"
+label='The logbook Entries tab is active on an entry'; check has 'aria-current="location">Entries ' "$work/display"
 label='Displayed entry has a deletion digest'; check test -n "$delete_digest"
 curl -fsS -b "$work/admin" "$base?id=workflow:81&do=edit" > "$work/form"
 token=$(sed -n 's/.*name="sectok" value="\([^"]*\)".*/\1/p' "$work/form" | head -1)

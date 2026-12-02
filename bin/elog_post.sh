@@ -32,7 +32,7 @@ load_config() {
 usage() {
   cat <<'EOF' >&2
 Usage:
-  elog_post.sh [--config FILE] --ns NS --type TYPE --tags TAGS --subject SUBJECT (--body TEXT | --body-file FILE) [--category CAT] [--author NAME] [--image PATH ...]
+  elog_post.sh [--config FILE] --ns NS --type TYPE --tags TAGS --subject SUBJECT (--body TEXT | --body-file FILE) [--category CAT] [--author NAME] [--image PATH ...] [--root-plot FILE OBJECT ...]
 
 Environment:
   ELOG_URL   Base URL of DokuWiki (e.g. http://127.0.0.1:8081)
@@ -55,6 +55,8 @@ subject=""
 body=""
 body_file=""
 images=()
+root_files=()
+root_paths=()
 
 # Preload config before parsing arguments (so env vars take effect).
 args=("$@")
@@ -78,6 +80,12 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
   case "$1" in
+    --root-plot)
+      if [[ $# -lt 3 || -z "$2" || -z "$3" ]]; then
+        echo "error: --root-plot requires a file and an object path" >&2
+        exit 2
+      fi
+      root_files+=("$2"); root_paths+=("$3"); shift 3;;
     --config) shift 2;; # handled above
     --ns) ns="${2:-}"; shift 2;;
     --type) type="${2:-}"; shift 2;;
@@ -113,6 +121,54 @@ fi
 for img in "${images[@]+"${images[@]}"}"; do
   [[ -f "$img" && -r "$img" ]] || elog_die "image not found or unreadable: $img"
 done
+
+# Resolve local paths before creating the page. Different spellings of the same
+# file share an attachment; distinct paths, even with the same basename, do not.
+root_unique=()
+root_suffixes=()
+root_plot_args=()
+if [[ ${#root_files[@]} -gt 0 ]]; then
+  elog_require_cmd php
+fi
+epoch="$(date +%s)"
+for ((j=0; j<${#root_files[@]}; j++)); do
+  file="${root_files[j]}"
+  [[ -f "$file" && -r "$file" ]] || elog_die "ROOT file not found or unreadable: $file"
+  [[ "$file" == *.[rR][oO][oO][tT] ]] || elog_die "ROOT file must have a .root extension: $file"
+  canonical="$(php -r 'echo realpath($argv[1]);' -- "$file")"
+  index=-1
+  for ((k=0; k<${#root_unique[@]}; k++)); do
+    if [[ "${root_unique[k]}" == "$canonical" ]]; then index=$k; break; fi
+  done
+  if [[ $index -eq -1 ]]; then
+    index=${#root_unique[@]}
+    root_unique+=("$canonical")
+    # Restrict the name to a stable subset of DokuWiki's cleaned media IDs.
+    stem="$(php -r '
+      $name = substr(basename($argv[1]), 0, -5);
+      $name = strtolower($name);
+      $name = trim(preg_replace("/[^a-z0-9]+/", "_", $name), "_");
+      echo $name === "" ? "file" : $name;
+    ' -- "$file")"
+    root_suffixes+=("${epoch}_0_$((index + 1))_${stem}.root")
+  fi
+  root_plot_args+=("${root_suffixes[index]}" "${root_paths[j]}")
+done
+root_plots=""
+if [[ ${#root_files[@]} -gt 0 ]]; then
+  root_plots="$(php -r '
+    $plots = [];
+    for ($i = 1; $i < count($argv); $i += 2) {
+      $plots[] = ["suffix" => $argv[$i], "path" => $argv[$i + 1]];
+    }
+    $json = json_encode($plots, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    if ($json === false) {
+      fwrite(STDERR, "error: ROOT paths must be valid UTF-8\n");
+      exit(1);
+    }
+    echo "json:" . $json;
+  ' -- "${root_plot_args[@]}")" || exit 1
+fi
 
 elog_require_env
 
@@ -151,6 +207,7 @@ fi
   if [[ -n "$author_line" ]]; then
     printf 'Author: %s\n' "$author_line"
   fi
+  if [[ -n "$root_plots" ]]; then printf 'RootPlots: %s\n' "$root_plots"; fi
   printf 'Subject: %s\n' "$subject"
   printf '\n====== %s ======\n\n' "$subject"
   cat "${tmpdir}/body.txt"
@@ -163,9 +220,16 @@ pageid="$(elog_xmlrpc_create_entry "$ns" "$content_file" "xmlrpc client post")"
 next="${pageid##*:}"
 ns="${pageid%:*}"
 
-epoch="$(date +%s)"
 i=0
 for img in "${images[@]+"${images[@]}"}"; do
+  if [[ ${#root_unique[@]} -gt 0 ]]; then
+    canonical="$(php -r 'echo realpath($argv[1]);' -- "$img")"
+    is_root=0
+    for root_file in "${root_unique[@]}"; do
+      if [[ "$root_file" == "$canonical" ]]; then is_root=1; break; fi
+    done
+    [[ $is_root -eq 1 ]] && continue
+  fi
   i=$((i + 1))
   base="$(basename "$img")"
   base="${base//:/_}"
@@ -173,6 +237,13 @@ for img in "${images[@]+"${images[@]}"}"; do
   mediaid="${ns}:${fname}"
   if ! elog_xmlrpc_put_attachment "$mediaid" "$img" 0; then
     elog_die "page ${pageid} was created, but attachment upload failed: ${img}"
+  fi
+done
+
+for ((j=0; j<${#root_unique[@]}; j++)); do
+  mediaid="${ns}:${next}_${root_suffixes[j]}"
+  if ! elog_xmlrpc_put_attachment "$mediaid" "${root_unique[j]}" 0; then
+    elog_die "page ${pageid} was created, but ROOT attachment upload failed: ${root_unique[j]}"
   fi
 done
 

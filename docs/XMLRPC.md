@@ -28,10 +28,11 @@ restored clone, update and verify the server first, then update and test each
 client before resuming writes. Do not run old writers concurrently with the new
 allocation method unless their behavior has been verified against the server.
 
-The page is created before images are uploaded. If an upload fails, the script
+The page is created before attachments are uploaded. If an upload fails, the script
 reports the created page ID and exits with an error. Check the page and its
 attachments before retrying, because retrying the whole command creates another
-entry. Image paths are checked before the page is created.
+entry. Image and ROOT file paths are checked before the page is created. ROOT
+plot metadata may therefore refer to a file whose upload did not finish.
 
 A lost response can leave the outcome unknown, even if the client reports a
 failure. Do not blindly replay the post. Inspect the target logbook and any
@@ -69,6 +70,24 @@ bin/elog_post.sh \
   --image /path/to/screenshot1.png \
   --image /path/to/plot.png
 ```
+
+### Post selected ROOT objects
+
+```bash
+bin/elog_post.sh --ns mylogbook --type General --tags analysis \
+  --subject "Run plots" --body "Selected canvases" \
+  --root-plot /data/run.root canvas_test \
+  --root-plot /data/run.root 'directory/other_canvas;1'
+```
+
+Repeat `--root-plot FILE OBJECT` for each object. The script uploads each
+selected file once, even when several objects select it or the file also appears
+in `--image`. File paths are resolved to canonical local paths; distinct files
+with the same basename get distinct attachment identities. Object paths are
+stored exactly, including punctuation. The client does not inspect the ROOT
+file or verify that an object exists. ROOT files must be readable, have a
+`.root` extension, and be permitted by the server's media upload configuration.
+The server must support structured `RootPlots` metadata.
 
 ### Using a config file
 
@@ -134,7 +153,8 @@ accepts credentials from `ELOG_NETRC` for the host in `ELOG_URL`.
 Usage:
   elog_post.sh [--config FILE] --ns NS --type TYPE --tags TAGS \
     --subject SUBJECT (--body TEXT | --body-file FILE) \
-    [--category CAT] [--author NAME] [--image PATH ...]
+    [--category CAT] [--author NAME] [--image PATH ...] \
+    [--root-plot FILE OBJECT ...]
 
 Environment:
   ELOG_URL       Base URL of DokuWiki (e.g. http://127.0.0.1:8081)
@@ -148,6 +168,7 @@ Environment:
 
 ## How It Works
 
-1. Constructs the page content with metadata headers (Type, Category, Tags, Author, Subject).
+1. Constructs the page content with metadata headers, including any ROOT selections.
 2. Calls `plugin.elogguard.createEntry`, which allocates a number and creates the page on the server.
-3. Uploads any images via `wiki.putAttachment` with naming convention `[id]_[timestamp]_[index]_[filename]`.
+3. Uploads attachments via `wiki.putAttachment`. ROOT selections use a stable
+   attachment suffix in the metadata so each object resolves to its exact file.

@@ -14,7 +14,7 @@ say() { echo "$*" | tee -a "$REPORT"; }
 ok()  { if [ "$2" = "$3" ]; then pass=$((pass+1)); say "[PASS] $1"; else fail=$((fail+1)); say "[FAIL] $1 (expected '$3', got '$2')"; fi; }
 npages() { ls "$E/data/pages/$1" | wc -l | tr -d ' '; }
 nmedia() { find "$E/data/media/$1" -type f 2>/dev/null | wc -l | tr -d ' '; }
-login() { rm -f "$W/$1.jar"; curl -s -o /dev/null -c "$W/$1.jar" -d "do=login&id=start&u=$1&p=$PW" "$B"; curl -s -b "$W/$1.jar" "$B?id=start" | grep -c "Logged in as: <b>E2E " ; }
+login() { rm -f "$W/$1.jar"; curl -s -o /dev/null -c "$W/$1.jar" -d "do=login&id=start&u=$1&p=$PW" "$B"; curl -s -b "$W/$1.jar" "$B?id=start" | grep -c 'aria-label="User menu">E2E ' ; }
 tok() { curl -s -b "$W/$1.jar" "$B?id=start" | grep -oE 'sectok=[a-f0-9]{32}' | head -1 | cut -d= -f2; }
 printf 'GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;' > "$W/p.gif"; printf 'root' > "$W/f.root"
 ENTRY=$PUB:$NUM; ENTRYFILE="$E/data/pages/$PUB/$NUM.txt"; sum() { sha256sum "$ENTRYFILE" | cut -c1-16; }
@@ -25,9 +25,9 @@ n=$(npages $PUB); curl -s -o /dev/null -F do=newlog_save -F id=$PUB:start -F log
 n=$(npages $PRIV); m=$(nmedia $PRIV); curl -s -o /dev/null -F do=newlog_save -F id=$PRIV:start -F log_subject=A2 -F log_content=x -F "log_images[]=@$W/p.gif;filename=a.php" "$B"; ok "A2 anonymous cannot post in a private logbook" "$(npages $PRIV)" "$n"; ok "A2b no attachment stored" "$(nmedia $PRIV)" "$m"
 m=$(nmedia $PUB); r=$(curl -s -F do=upload_root_temp -F ns=$PUB -F "root_file=@$W/f.root;filename=a.root" "$B" | grep -c '"success":true'); ok "A3 anonymous ROOT upload refused" "$r" "0"; ok "A3b no file stored" "$(nmedia $PUB)" "$m"
 curl -s -o /dev/null -F do=upload_root_temp -F 'ns=../../../e2e-outside/e2ezz' -F "root_file=@$W/f.root;filename=b.root" "$B"; ok "A4 path traversal creates nothing outside media" "$(ls -d "$E/../e2e-outside/e2ezz" 2>/dev/null | wc -l | tr -d ' ')" "0"
-ok "A5 private gallery hidden from anonymous" "$(curl -s "$B?id=$PRIV:start&do=photos" | grep -c 'Log #')" "0"
+ok "A5 private gallery hidden from anonymous" "$(curl -s "$B?id=$PRIV:start&do=photos" | grep -c 'class="gallery-card sheet"')" "0"
 ok "A5b private ROOT gallery hidden from anonymous" "$(curl -s "$B?id=$PRIV:start&do=rootplots" | grep -ciE '\.root')" "0"
-ok "A5c public gallery still shown" "$(curl -s "$B?id=$PUB:start&do=photos" | grep -c 'Log #' | awk '{print ($1>0)}')" "1"
+ok "A5c public gallery still shown" "$(curl -s "$B?id=$PUB:start&do=photos" | grep -c 'class="gallery-card sheet"' | awk '{print ($1>0)}')" "1"
 ok "A6 anonymous gets no new-log form" "$(curl -s "$B?id=$PUB:start&do=newlog" | grep -c 'name="log_subject"')" "0"
 ok "A7 anonymous can still read a public entry" "$(curl -s "$B?id=$ENTRY" | grep -c '<h1')" "1"
 
