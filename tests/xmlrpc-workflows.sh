@@ -44,6 +44,26 @@ check grep -qF 'XML-RPC basic body' "$(page_file "$id")"
 label='Basic post stores its attachment'
 check bash -c 'compgen -G "$1/data/media/$2/${3}_*_p.gif" >/dev/null' _ "$wiki_dir" "${ns//:/\/}" "${id##*:}"
 
+# Two same-named files and multiple objects must retain their exact identities.
+mkdir -p "$work/root1" "$work/root2"
+cp "$wiki_dir/data/media/demo/3_0_0_qa_hist_example.root" "$work/root1/run.root"
+cp "$work/root1/run.root" "$work/root2/run.root"
+label='ROOT selections post successfully'
+check post 'XML-RPC ROOT' 'ROOT body' --image "$work/root1/run.root" \
+  --root-plot "$work/root1/run.root" 'canvas_test' \
+  --root-plot "$work/root1/run.root" 'dir/a,b:c;1' \
+  --root-plot "$work/root2/run.root" 'canvas_test' > "$work/root.out" 2> "$work/root.err"
+id=$(page_id "$work/root.out")
+label='ROOT selections store exact file identities and object paths'
+check php -r '
+  $s=file_get_contents($argv[1]);
+  if (!preg_match("/^RootPlots: json:(.*)$/m",$s,$m)) exit(1);
+  $p=json_decode($m[1],true);
+  if (count($p ?? []) !== 3 || $p[0]["path"] !== "canvas_test" || $p[1]["path"] !== "dir/a,b:c;1" || $p[2]["path"] !== "canvas_test" || $p[0]["suffix"] !== $p[1]["suffix"] || $p[0]["suffix"] === $p[2]["suffix"]) exit(1);
+  foreach ([$p[0],$p[2]] as $item) if (!is_file($argv[2]."/".$argv[3]."_".$item["suffix"])) exit(1);
+  $files=glob($argv[2]."/".$argv[3]."_*.root"); exit(count($files) === 2 ? 0 : 1);
+' "$(page_file "$id")" "$wiki_dir/data/media/${ns//:/\/}" "${id##*:}"
+
 export ELOG_AUTH=cookie
 export ELOG_COOKIEJAR="$work/stale.jar"
 printf '# Netscape HTTP Cookie File\n127.0.0.1\tFALSE\t/\tFALSE\t1\tDokuWiki\texpired\n' > "$ELOG_COOKIEJAR"
