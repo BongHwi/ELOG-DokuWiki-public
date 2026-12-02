@@ -34,11 +34,14 @@ curl -fsS -c "$work/admin" --data-urlencode do=login --data-urlencode id=start -
 curl -fsS -b "$work/admin" "$base?id=start" > "$work/home"
 token=$(grep -o 'name="sectok" value="[^"]*"' "$work/home" | head -1 | cut -d'"' -f4)
 version=$(grep -o 'name="book" value="workspacecheck"><input type="hidden" name="tag_version" value="[^"]*"' "$work/home" | cut -d'"' -f10)
+label='Home uses the archive table'; check has '<table class="directory-list" aria-label="Logbooks">' "$work/home"
+label='Home provides first and last entry columns'; check has 'First entry' "$work/home"
+label='Home administration is grouped'; check has 'class="workspace-menu workspace-home-menu"' "$work/home"
 label='Administrator can edit the test book facets'; check test -n "$token"
 label='Facet editor supplies a version'; check test -n "$version"
 curl -fsS -b "$work/admin" --data-urlencode id=start --data-urlencode do=elog_tags --data-urlencode "sectok=$token" --data-urlencode "book=$book" --data-urlencode "tag_version=$version" --data-urlencode 'tags[group]=Detector' --data-urlencode 'tags[experiment]=Run A' --data-urlencode 'tags[site]=Lab' --data-urlencode 'tags[year]=2024' "$base" > /dev/null
 curl -fsS "$base?id=start&directory_group=Detector&directory_experiment=Run%20A" > "$work/filtered-home"
-label='Saved facets are readable and filter the directory'; check has '<h3><a href="/doku.php?id=workspacecheck:start">WORKSPACECHECK</a>' "$work/filtered-home"
+label='Saved facets are readable and filter the directory'; check has '<a class="directory-book-name" href="/doku.php?id=workspacecheck:start">WORKSPACECHECK</a>' "$work/filtered-home"
 label='Saved site appears in the directory'; check has '<b>Site</b> Lab' "$work/filtered-home"
 cp "$tagfile" "$work/saved-tags"
 curl -fsS -b "$work/admin" "$base?id=start" > "$work/saved-home"

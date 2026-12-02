@@ -73,16 +73,18 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
     <?php tpl_metaheaders(); echo tpl_favicon(array('favicon', 'mobile')); tpl_includeFile('meta.html'); ?>
     <?php
     $stylesheets = ['css/workspace.css', 'css/directory.css', 'css/entries.css'];
-    if ($isBookView && !$isPrint) $stylesheets[] = 'book-base.css';
+    if (($isBookView || $isEntryView) && !$isPrint) $stylesheets[] = 'book-base.css';
+    if ($isEntryView && !$isPrint) $stylesheets[] = 'entry-base.css';
     if (!$isPrint) $stylesheets[] = 'workspace-theme.css';
     if ($isBookView && !$isPrint) $stylesheets[] = 'css/book-list.css';
+    if ($isEntryView && !$isPrint) $stylesheets[] = 'css/detail.css';
     $stylesheets[] = 'css/book-shell.css';
     foreach ($stylesheets as $stylesheet):
         $styleUrl = tpl_basedir() . $stylesheet . '?v=' . (string) @filemtime(__DIR__ . '/' . $stylesheet);
     ?>
     <link rel="stylesheet" href="<?php echo hsc($styleUrl) ?>">
     <?php endforeach; ?>
-    <style>.elog-workspace .page-content-entry { font-size: <?php echo hsc($entryFontSize) ?>; }</style>
+    <style>.elog-workspace .page-content-entry { --entry-font-size: <?php echo hsc($entryFontSize) ?>; font-size: <?php echo hsc($entryFontSize) ?>; }</style>
 </head>
 <body class="elog-workspace<?php echo $isPrint ? ' elog-print-preview' : '' ?>">
 <?php if (!$isPrint): ?>
@@ -110,44 +112,32 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
         </div>
     </div>
 </header>
-<?php if ($isEntryView): ?><div class="workspace-entry-heading"><div class="workspace-wrap"><h1><?php echo hsc($entrySubject) ?></h1><span>Entry #<?php echo hsc(noNS($ID)) ?></span></div></div><?php endif; ?>
-<?php if ($bookReadable || !empty($INFO['isadmin']) || ($ACT === 'show' && !empty($INFO['exists']) && $readable && ($isLogEntry || $isBook))): ?>
+<?php if (!$isHomePage && ($bookReadable || !empty($INFO['isadmin']) || ($ACT === 'show' && !empty($INFO['exists']) && $readable && ($isLogEntry || $isBook)))): ?>
 <div class="workspace-actions action-row"><div class="workspace-wrap workspace-action-row action-links">
     <?php if ($bookReadable): ?>
     <nav class="workspace-book-actions" aria-label="Logbook actions">
         <?php if (elog_can_post(getNS($bookId))): ?><a class="workspace-primary action-primary" href="<?php echo wl($bookId, 'do=newlog') ?>">New Log</a><?php endif; ?>
         <a href="<?php echo wl($bookId, elog_list_state()) ?>#elog-find">Find</a>
-        <span class="workspace-section-links section-links" role="group" aria-label="Logbook sections"><a class="workspace-section-link" href="<?php echo wl($bookId, elog_list_state()) ?>"<?php echo $isBookView && !$isPhotos && !$isRootPlots ? ' aria-current="page"' : '' ?>>Entries <span><?php echo count($bookPages) ?></span></a>
+        <span class="workspace-section-links section-links" role="group" aria-label="Logbook sections"><a class="workspace-section-link" href="<?php echo wl($bookId, elog_list_state()) ?>"<?php echo $isEntryView ? ' aria-current="location"' : ($isBookView && !$isPhotos && !$isRootPlots ? ' aria-current="page"' : '') ?>>Entries <span><?php echo count($bookPages) ?></span></a>
         <a class="workspace-section-link" href="<?php echo wl($bookId, 'do=photos') ?>"<?php echo $isPhotos ? ' aria-current="page"' : '' ?>>Photos <span><?php echo $photoCount ?></span></a>
         <a class="workspace-section-link" href="<?php echo wl($bookId, 'do=rootplots') ?>"<?php echo $isRootPlots ? ' aria-current="page"' : '' ?>>ROOT plots <span><?php echo $plotCount ?></span></a></span>
     </nav>
     <?php endif; ?>
-    <?php if ($isHomePage && !empty($INFO['isadmin'])): ?>
-    <form method="post" action="<?php echo wl($ID) ?>" class="workspace-new-book">
-        <input type="hidden" name="do" value="add_logbook">
-        <input type="hidden" name="sectok" value="<?php echo getSecurityToken() ?>">
-        <input type="text" name="new_logbook_name" aria-label="New logbook name" placeholder="Logbook name" required>
-        <button type="submit">New Logbook</button>
-    </form>
-    <?php endif; ?>
-    <nav class="workspace-page-actions" aria-label="Page actions">
-        <?php if ($isEntryView && elog_can_post(getNS($ID))): ?><a href="<?php echo wl($ID, 'do=reply') ?>">Reply</a><?php if (elog_can_upload(getNS($ID))): ?><a href="<?php echo wl($ID, 'do=attach') ?>">Add Attachment</a><?php endif; ?><?php endif; ?>
-        <?php if (($isEntryView || $isBookView)): ?><a href="<?php echo wl($ID, $printQuery) ?>" target="_blank" rel="noopener noreferrer" data-print-view aria-label="Print / PDF (opens in a new window)">Print / PDF</a><span class="workspace-popup-notice" role="status" hidden>Allow pop-ups for this site, then select Print / PDF again.</span><?php endif; ?>
+    <?php if (!$isEntryView): ?><nav class="workspace-page-actions" aria-label="Page actions">
+        <?php if ($isBookView) elog_render_print_link($ID, $printQuery); ?>
         <?php if ($isBookView && (!empty($INFO['exists']) || !empty($INFO['isadmin']))): ?><details class="workspace-menu workspace-book-menu"><summary aria-label="More logbook actions">⋯</summary><div class="workspace-menu-panel"><?php endif; ?>
         <?php if ($ACT === 'show' && !empty($INFO['exists']) && $readable && !plugin_isdisabled('dw2pdf')): ?>
             <?php if ($isLogEntry): ?><a href="<?php echo wl($ID, ['do' => 'export_pdf', 'rev' => $REV]) ?>">Entry PDF</a><?php elseif ($isBook): ?><a href="<?php echo wl($ID, ['do' => 'export_pdfns', 'book_ns' => getNS($ID), 'book_title' => getNS($ID), 'book_skipforbiddenpages' => 1]) ?>">Logbook PDF</a><?php endif; ?>
         <?php endif; ?>
-        <?php if (!empty($INFO['isadmin'])): ?><a href="<?php echo wl($ID, 'do=edit') ?>">Edit</a>
-            <?php if ($delete_view_digest !== ''): ?><form method="post" action="<?php echo wl($ID) ?>" onsubmit="return confirm('Delete this page?');"><input type="hidden" name="do" value="delete_page"><input type="hidden" name="source_digest" value="<?php echo hsc($delete_view_digest) ?>"><input type="hidden" name="sectok" value="<?php echo getSecurityToken() ?>"><button type="submit">Delete</button></form><?php endif; ?>
-        <?php endif; ?>
+        <?php elog_render_page_edit_actions($ID, $delete_view_digest); ?>
         <?php if ($isBookView && !empty($INFO['exists'])): ?><details class="workspace-book-information"><summary>Book information</summary><div><?php tpl_content(false); ?></div></details><?php endif; ?>
         <?php if ($isBookView && (!empty($INFO['exists']) || !empty($INFO['isadmin']))): ?></div></details><?php endif; ?>
-    </nav>
+    </nav><?php endif; ?>
     <label class="workspace-width"><input type="checkbox" <?php echo $fixedWidth ? 'checked' : '' ?> onchange="document.cookie='elog_fixed_width='+(this.checked?'1':'0')+';path=/;max-age=31536000';location.reload();"> Desktop width</label>
 </div></div>
 <?php endif; ?>
 <?php endif; ?>
-<div class="workspace-viewport"><div class="workspace-layout<?php echo $fixedWidth && !$isPrint ? ' desktop-width' : '' ?>"><main class="workspace-wrap workspace-main<?php echo $fixedWidth && !$isPrint ? ' desktop-width' : '' ?>" id="main">
+<div class="workspace-viewport"><div class="workspace-layout<?php echo $fixedWidth && !$isPrint && !$isHomePage ? ' desktop-width' : '' ?>"><main class="workspace-wrap workspace-main<?php echo $fixedWidth && !$isPrint && !$isHomePage ? ' desktop-width' : '' ?>" id="main">
     <?php if ($isPrint): ?><div class="workspace-print-bar"><span>Print preview</span><button type="button" onclick="window.print()">Print</button></div><?php if ($isEntryView): ?><h1><?php echo hsc($entrySubject) ?></h1><?php endif; ?><?php endif; ?>
     <?php tpl_flush(); if (!$isPrint) tpl_includeFile('pageheader.html'); ?>
     <div class="page-content<?php echo $isHomePage ? ' page-content-home' : ($isLogEntry ? ' page-content-entry' : '') ?>">
@@ -172,7 +162,7 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
     } elseif ($isRootPlots) {
         echo '<h1>ROOT Plots</h1>'; elog_render_root_gallery(getNS($ID));
     } elseif ($isHomePage && $readable) {
-        elog_workspace_render_home();
+        elog_workspace_render_home($delete_view_digest);
     } elseif ($ID === 'help:start' && $ACT === 'show' && empty($REV) && empty($DATE_AT) && $readable) {
         elog_workspace_render_help_index();
     } elseif ($isBookView) {
@@ -189,26 +179,12 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
         echo '</div>';
         if ($isPhotos) elog_render_gallery(getNS($ID), $bookPages);
         else elog_render_list(false, $bookPages);
+    } elseif ($isEntryView) {
+        include __DIR__ . '/entry.php';
     } else {
-        if (!$isPrint) {
-            $current_url = wl($ID, '', true, '&');
-            echo '<div class="workspace-page-url"><button type="button" onclick="navigator.clipboard.writeText(this.dataset.url)" data-url="' . hsc($current_url) . '" title="Copy page URL">Copy page URL</button></div>';
-        }
-        if ($isEntryView) {
-            elog_render_view_metadata();
-            if (!$isPrint) elog_render_thread_context($ID);
-            ob_start(); tpl_content(false); $content = ob_get_clean();
-            $content = preg_replace('~\A(\s*)<p>\s*\n(?:[ \t]*(?:Type|Category|Tags|Author|ReplyTo|RootPlots|Subject):[^\n]*\n)+\s*</p>~i', '$1', $content, 1);
-            // The workspace heading replaces only the generated heading with the same subject.
-            $content = preg_replace_callback('~<h1\b[^>]*>.*?</h1>~is', function ($match) use ($entrySubject) {
-                $heading = trim(html_entity_decode(strip_tags($match[0]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-                return $heading === trim($entrySubject) ? '' : $match[0];
-            }, $content, 1);
-            echo $content;
-            elog_render_attachments($ID); elog_render_root_plots($ID);
-        } else {
-            tpl_content(false);
-        }
+        $current_url = wl($ID, '', true, '&');
+        echo '<div class="workspace-page-url"><button type="button" onclick="navigator.clipboard.writeText(this.dataset.url)" data-url="' . hsc($current_url) . '" title="Copy page URL">Copy page URL</button></div>';
+        tpl_content(false);
     }
     ?>
     </div>

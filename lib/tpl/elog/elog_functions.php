@@ -151,25 +151,43 @@ function elog_tag_link($base, $tag) {
     return '<a class="badge elog-tag tag" data-tag="' . hsc(strtolower($tag)) . '" href="' . wl($base, $params) . '">' . hsc($tag) . '</a>';
 }
 
-/** Render collapsible metadata for a readable entry. */
-function elog_render_view_metadata() {
+function elog_render_page_edit_actions($id, $digest, $label = '') {
+    global $INFO;
+    if (empty($INFO['isadmin'])) return;
+    ?>
+    <a href="<?php echo wl($id, 'do=edit') ?>">Edit<?php echo hsc($label) ?></a>
+    <?php if ($digest !== ''): ?><form method="post" action="<?php echo wl($id) ?>" onsubmit="return confirm('Delete this page?');"><input type="hidden" name="do" value="delete_page"><input type="hidden" name="source_digest" value="<?php echo hsc($digest) ?>"><input type="hidden" name="sectok" value="<?php echo getSecurityToken() ?>"><button type="submit">Delete<?php echo hsc($label) ?></button></form><?php endif;
+}
+
+function elog_render_print_link($id, $query) {
+    ?><a href="<?php echo wl($id, $query) ?>" target="_blank" rel="noopener noreferrer" data-print-view aria-label="Print / PDF (opens in a new window)">Print / PDF</a><span class="workspace-popup-notice" role="status" hidden>Allow pop-ups for this site, then select Print / PDF again.</span><?php
+}
+
+function elog_render_entry_tags($base, $value) {
+    foreach (array_filter(array_map('trim', explode(',', $value)), 'strlen') as $tag) echo elog_tag_link($base, $tag);
+}
+
+/** Render the metadata sidebar or its printable equivalent. */
+function elog_render_view_metadata($data = null, $print = false) {
     global $ID, $conf;
-    $data = elog_get_entry_data($ID);
+    $data = $data ?? elog_get_entry_data($ID);
     $meta = p_get_metadata($ID);
     $author = elog_meta_author($meta, $data['author']);
     $base = getNS($ID) . ':' . $conf['start'];
-    echo '<details class="elog-entry-details" open><summary>Entry details</summary><dl>';
+    echo $print ? '<section class="elog-entry-details">' : '<details class="entry-panel" open><summary>Entry details</summary>';
+    echo '<dl class="entry-meta">';
     $created = $meta['date']['created'] ?? filemtime(wikiFN($ID));
-    echo '<div><dt>ID</dt><dd>#' . hsc(noNS($ID)) . '</dd></div>';
-    echo '<div><dt>Date</dt><dd><time datetime="' . date('c', $created) . '">' . date('Y-m-d H:i:s', $created) . '</time></dd></div>';
+    echo '<div><dt>Entry</dt><dd>#' . hsc(noNS($ID)) . '</dd></div>';
+    echo '<div><dt>Date</dt><dd><time datetime="' . date('c', $created) . '">' . date('D, j M Y · H:i:s T', $created) . '</time></dd></div>';
     foreach (['Author' => ['filter_author', $author], 'Type' => ['filter_type', $data['type']], 'Category' => ['filter_category', $data['category']]] as $label => $field) {
         echo '<div><dt>' . $label . '</dt><dd>' . ($field[1] !== '' ? elog_filter_link($base, $field[0], $field[1], $field[1]) : '—') . '</dd></div>';
     }
-    echo '<div><dt>Tags</dt><dd class="elog-tags">';
-    $tags = array_filter(array_map('trim', explode(',', $data['tags'])), 'strlen');
-    if (!$tags) echo 'None';
-    foreach ($tags as $tag) echo elog_tag_link($base, $tag);
-    echo '</dd></div></dl></details>';
+    if ($print && $data['tags'] !== '') {
+        echo '<div><dt>Tags</dt><dd class="elog-tags">';
+        elog_render_entry_tags($base, $data['tags']);
+        echo '</dd></div>';
+    }
+    echo $print ? '</dl></section>' : '</dl></details>';
 }
 
 /** Render list filters; retain the legacy find_id input name. */
@@ -2056,7 +2074,8 @@ function elog_root_download_choices($ns, $names, $message) {
 }
 
 /** Render ROOT plots for an entry or gallery card. */
-function elog_render_entry_root_plots($id, $plots, $preview = false) {
+function elog_render_entry_root_plots($id, $plots, $preview = false, $detail = false) {
+    $rendered_files = [];
     static $plot_number = 0;
     static $loader_added = false;
     $ns = getNS($id);
@@ -2112,8 +2131,12 @@ function elog_render_entry_root_plots($id, $plots, $preview = false) {
             echo $entry_link;
             continue;
         }
-        echo '<div class="' . ($preview ? 'elog-plot-preview' : 'mb-3') . '">';
-        if (!$preview) echo '<div class="small mb-1"><strong>' . hsc($filename) . '</strong> : <code>' . hsc($path) . '</code></div>';
+        if (!$detail || count($matches) !== 1) {
+            echo '<div class="' . ($preview ? 'elog-plot-preview' : 'mb-3') . '">';
+            if (!$preview) echo '<div class="small mb-1"><strong>' . hsc($filename) . '</strong> : <code>' . hsc($path) . '</code></div>';
+        } else {
+            echo '<section class="attachments"><h2>ROOT plot</h2><div class="media-tile plot">';
+        }
         if (count($matches) !== 1) {
             if (!$matches) {
                 echo '<div class="alert alert-warning">The ROOT file for this plot was not found.</div>';
@@ -2125,7 +2148,15 @@ function elog_render_entry_root_plots($id, $plots, $preview = false) {
         }
         $url = ml($ns . ':' . $matches[0], '', true, '&');
         $plot_id = 'elog_root_plot_' . $plot_number++;
-        echo '<div id="' . $plot_id . '" data-elog-root-url="' . hsc($url) . '" data-elog-root-path="' . hsc($path) . '" data-elog-jsroot-module="' . hsc(elog_jsroot_url()) . '"' . ($preview ? ' data-elog-root-lazy="1"' : ' style="min-height:350px; width:100%;"') . '>Loading plot...</div></div>';
+        echo '<div id="' . $plot_id . '" data-elog-root-url="' . hsc($url) . '" data-elog-root-path="' . hsc($path) . '" data-elog-jsroot-module="' . hsc(elog_jsroot_url()) . '"' . ($preview ? ' data-elog-root-lazy="1"' : ($detail ? '' : ' style="min-height:350px; width:100%;"')) . '>Loading plot...</div>';
+        if ($detail) {
+            $rendered_files[] = $matches[0];
+            echo '<button type="button" class="elog-plot-enlarge" data-elog-plot-target="' . $plot_id . '">Enlarge</button></div>';
+            echo '<div class="file-row"><span class="type-file">' . hsc($path) . '</span>';
+            echo '<a href="' . hsc($url) . '" download="' . hsc($matches[0]) . '" title="' . hsc($matches[0]) . '">Download ROOT file</a></div></section>';
+        } else {
+            echo '</div>';
+        }
         if ($preview) echo '<a href="' . wl($id, elog_list_state()) . '"><small>' . hsc($path) . '</small></a>';
         if (!$loader_added) {
             $loader_added = true;
@@ -2144,7 +2175,11 @@ function drawPlot(target) {
           .then(file => file.readObject(target.dataset.elogRootPath))
           .then(object => {
               target.textContent = '';
-              return JSROOT.draw(target.id, object);
+              return JSROOT.draw(target.id, object).then(() => {
+                  if (target.closest('.entry-material, #entry-zoom') && 'ResizeObserver' in window) {
+                      new ResizeObserver(() => JSROOT.resize(target.id)).observe(target);
+                  }
+              });
           }).catch(error => { target.textContent = 'Failed to load plot: ' + error.message; });
     }).catch(() => { target.textContent = 'Could not load the ROOT plot viewer.'; });
 }
@@ -2163,6 +2198,7 @@ targets.forEach(target => {
 HTML;
         }
     }
+    return $rendered_files;
 }
 
 /** Render ROOT plots for a readable entry. */
@@ -2173,6 +2209,30 @@ function elog_render_root_plots($id) {
     echo '<div class="mt-4"><h5 class="border-bottom pb-2 mb-3">ROOT Plots</h5>';
     elog_render_entry_root_plots($id, elog_parse_root_plots($data['root_plots']));
     echo '</div>';
+}
+
+/** Render attachments and selected plots on a readable entry detail page. */
+function elog_render_detail_attachments($id) {
+    $ns = getNS($id);
+    if (!$ns || !elog_entry_is_readable($id)) return;
+    $data = elog_get_entry_data($id);
+    $rendered = [];
+    if (!empty($data['root_plots'])) {
+        $rendered = elog_render_entry_root_plots($id, elog_parse_root_plots($data['root_plots']), false, true);
+    }
+    foreach (elog_attachment_files($ns)[noNS($id)] ?? [] as $file) {
+        $name = $file['name'];
+        if (in_array($name, $rendered, true)) continue;
+        $url = ml($ns . ':' . $name, '', true, '&amp;');
+        $image = elog_is_image_attachment($name);
+        echo '<section class="attachments"><h2>' . ($image ? 'Photo' : 'Attachment') . '</h2>';
+        if ($image) {
+            echo '<a class="media-tile photo" href="' . $url . '" target="_blank" rel="noopener" aria-label="Enlarge ' . hsc($name) . '">';
+            echo '<img src="' . $url . '" alt="' . hsc($name) . '"><span>Enlarge</span></a>';
+        }
+        echo '<div class="file-row"><span class="type-file">' . hsc($name) . '</span>';
+        echo '<a href="' . $url . '" download>Download ' . ($image ? 'photo' : 'file') . '</a></div></section>';
+    }
 }
 
 /** Render ROOT plots for readable entries in a logbook. */

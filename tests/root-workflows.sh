@@ -61,6 +61,9 @@ curl -fsS -b "$work/admin" "$base?id=$entry" > "$work/entry"
 label='Plot attributes select the two exact files and preserve punctuation'; check check_plot_attributes "$work/entry"
 label='An unfinalized attachment is reported as missing'; check has 'The ROOT file for this plot was not found.' "$work/entry"
 label='Only finalized references produce plot targets'; check test "$(grep -o 'data-elog-root-url=' "$work/entry" | wc -l | tr -d ' ')" -eq 2
+label='Detail renders each selected plot as a ROOT plot section'; check test "$(grep -o '<h2>ROOT plot</h2>' "$work/entry" | wc -l | tr -d ' ')" -eq 2
+label='Selected ROOT files do not also appear as ordinary attachments'; check sh -c '! grep -q "<h2>Attachment</h2>" "$1"' _ "$work/entry"
+label='Each selected plot offers enlargement'; check test "$(grep -o 'class="elog-plot-enlarge"' "$work/entry" | wc -l | tr -d ' ')" -eq 2
 curl -fsS -b "$work/admin" "$base?id=workflow:start&do=rootplots" > "$work/gallery"
 label='Gallery plot attributes retain both identities and object path'; check check_plot_attributes "$work/gallery"
 
@@ -98,6 +101,8 @@ printf 'RootPlots: instrument,1.root:canvas_test\nSubject: Old plot\n====== Old 
 curl -fsS "$base?id=oldplots:1" > "$work/old"
 label='A stored legacy comma-name reference selects its full filename, even with a matching suffix file'
 check grep -Eq 'data-elog-root-url="[^"]*1_10_0_instrument_1\.root[^"]*" data-elog-root-path="canvas_test"' "$work/old"
+label='Unselected ROOT file remains a normal attachment'
+check grep -q '<h2>Attachment</h2>' "$work/old"
 label='Legacy parsing never selects the unrelated suffix attachment'
 check sh -c '! grep -Eq "data-elog-root-url=\"[^\"]*1_11_0_1.root" "$1"' _ "$work/old"
 printf 'RootPlots: instrument,1.root:canvas_test, 1.root:canvas_test\nSubject: Ambiguous list\n====== Ambiguous list ======\n' > "$root/data/pages/oldplots/2.txt"

@@ -1,0 +1,47 @@
+/* Adapters for native wiki content inside the shared workspace document. */
+body.elog-workspace { --paper: var(--elog-paper); font-size: 16px; line-height: 1.45; }
+.workspace-layout { container: logbook / inline-size; }
+@media screen { .workspace-layout.desktop-width { min-width: 1240px; } }
+.page-content-entry .back { line-height: 1.45; }
+.workspace-entry.sheet { overflow: visible; }
+.elog-workspace .workspace-entry .entry-title h1 { margin: 4px 0 8px; }
+.workspace-entry .entry-title .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.workspace-entry .entry-title .tag { line-height: 1.5; }
+.workspace-entry .entry-actions { margin-bottom: 0; }
+.elog-workspace .entry-actions > a { color: var(--body); text-decoration: none; }
+.elog-workspace .entry-actions > a.entry-primary { color: white; }
+.workspace-entry .entry-title { position: relative; }
+.workspace-entry .entry-actions .entry-more { position: absolute; inset: -2px 0 auto auto; }
+.entry-more > summary { padding: 6px 8px; font-size: 18px; }
+.entry-actions .workspace-menu-panel :is(a,button) {
+  min-height: 0; border: 0; background: transparent; border-radius: 3px;
+  font: inherit; font-size: 14px; color: var(--body);
+}
+.entry-more form { margin: 0; }
+.entry-meta { margin-bottom: 0; }
+.workspace-entry .entry-panel dt { font-weight: 400; }
+.workspace-entry .entry-panel dd { margin-bottom: 0; }
+.entry-material .copy { font-size: var(--entry-font-size, 15px); }
+.entry-material .copy p { margin: 0; }
+.entry-material .copy p + p { margin-top: 8px; }
+.entry-material .copy :is(.secedit, .sectionedit) { display: none; }
+.elog-workspace .entry-material .attachments h2 { font-size: 18px; margin: 0 0 12px; }
+.entry-material .media-tile { overflow: hidden; }
+.entry-material .media-tile.photo { text-decoration: none; }
+.entry-material .media-tile.plot [data-elog-root-url] { aspect-ratio: 10 / 7; width: 100%; background: white; }
+#entry-zoom { width: min(1100px, 94vw); max-height: 94vh; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: white; }
+#entry-zoom::backdrop { background: #192a29ad; }
+#entry-zoom header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; background: var(--rail); }
+#entry-zoom button { padding: 5px 10px; border: 1px solid var(--line); border-radius: 3px; background: white; }
+#entry-zoom img { display: block; width: 100%; max-height: 77vh; object-fit: contain; }
+#entry-zoom [data-elog-root-url] { width: 100%; height: min(72vh, 72vw); min-height: 220px; }
+.elog-plot-enlarge {
+  display: block; width: 100%; padding: 6px 10px; border: 0; border-top: 1px solid var(--line);
+  background: var(--rail); text-align: left; color: var(--link); font: inherit; font-size: 13px;
+}
+.elog-plot-enlarge:hover { text-decoration: underline; }
+.entry-material .thread-context-card { margin-top: 16px; box-shadow: none !important; }
+
+@container logbook (max-width: 650px) {
+  .elog-workspace .workspace-entry .entry-title h1 { font-size: 26px; }
+}

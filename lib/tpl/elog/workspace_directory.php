@@ -119,7 +119,7 @@ function elog_workspace_split_home($html) {
     return [$html, ''];
 }
 
-function elog_workspace_render_home() {
+function elog_workspace_render_home($delete_view_digest = '') {
     global $conf, $INFO, $ID;
     // Keep DokuWiki's rendering and plugin output; place the directory before
     // the first section after the page title and introduction.
@@ -154,14 +154,33 @@ function elog_workspace_render_home() {
         $selected[$key] = is_string($value) ? $value : '';
         natcasesort($options[$key]);
     }
-    echo '<section class="workspace-directory" aria-labelledby="directory-title"><div class="directory-heading"><h2 id="directory-title">Logbooks <span>' . count($books) . '</span></h2>';
+    $matching = array_values(array_filter($books, function ($book) use ($selected) {
+        foreach ($selected as $key => $value) if ($value !== '' && !in_array($value, $book['display'][$key], true)) return false;
+        return true;
+    }));
+    $count = count($matching) . (count($matching) !== count($books) ? ' of ' . count($books) : '');
+    echo '<section class="workspace-directory" aria-labelledby="directory-title"><div class="directory-heading"><h2 id="directory-title">Logbooks <span role="status">' . hsc($count) . '</span></h2>';
     echo '<details class="directory-filters"><summary>Filters</summary><form method="get" action="' . hsc(DOKU_URL . 'doku.php') . '"><input type="hidden" name="id" value="' . hsc($conf['start']) . '"><div class="directory-filter-grid">';
     foreach (elog_workspace_facets() as $key => $label) {
         echo '<label>' . hsc($label) . '<select name="directory_' . hsc($key) . '"><option value="">All</option>';
         foreach ($options[$key] as $value) echo '<option value="' . hsc($value) . '"' . ($selected[$key] === $value ? ' selected' : '') . '>' . hsc($value) . '</option>';
         echo '</select></label>';
     }
-    echo '</div><button type="submit">Apply filters</button> <a href="' . hsc(wl($conf['start'])) . '">Clear</a></form></details></div>';
+    echo '</div><button type="submit">Apply filters</button> <a href="' . hsc(wl($conf['start'])) . '">Clear</a></form></details>';
+    ?>
+    <?php if (!empty($INFO['isadmin'])): ?>
+    <details class="workspace-menu workspace-home-menu"><summary aria-label="Home administration">⋯</summary><div class="workspace-menu-panel">
+    <form method="post" action="<?php echo wl($ID) ?>" class="workspace-new-book">
+        <input type="hidden" name="do" value="add_logbook">
+        <input type="hidden" name="sectok" value="<?php echo getSecurityToken() ?>">
+        <input type="text" name="new_logbook_name" aria-label="New logbook name" placeholder="Logbook name" required>
+        <button type="submit">New Logbook</button>
+    </form>
+    <?php elog_render_page_edit_actions($ID, $delete_view_digest, ' home'); ?>
+    </div></details>
+    <?php endif; ?>
+    <?php
+    echo '</div>';
     $query = [];
     foreach ($selected as $key => $value) if ($value !== '') $query['directory_' . $key] = $value;
     if ($query) {
@@ -174,31 +193,27 @@ function elog_workspace_render_home() {
         }
         echo '<a class="directory-clear" href="' . hsc(wl($conf['start'])) . '">Clear all</a></div>';
     }
-    echo '<div class="directory-list">';
-    $matched = 0;
-    foreach ($books as $book) {
-        foreach ($selected as $key => $value) {
-            if ($value !== '' && !in_array($value, $book['display'][$key], true)) continue 2;
-        }
-        $matched++;
-        echo '<article class="directory-row"><div class="directory-book"><h3><a href="' . hsc(wl($book['id'] . ':' . $conf['start'])) . '">' . hsc(strtoupper($book['id'])) . '</a></h3><div class="directory-tags">';
+    if ($matching) echo '<table class="directory-list" aria-label="Logbooks"><thead><tr><th scope="col">Logbook</th><th scope="col">First entry (' . hsc(date('T')) . ')</th><th scope="col">Last entry (' . hsc(date('T')) . ')</th><th scope="col" class="directory-count">Entries</th>' . (!empty($INFO['isadmin']) ? '<th scope="col"><span class="directory-visually-hidden">Actions</span></th>' : '') . '</tr></thead><tbody>';
+    foreach ($matching as $book) {
+        echo '<tr class="directory-row"><th scope="row" class="directory-book"><a class="directory-book-name" href="' . hsc(wl($book['id'] . ':' . $conf['start'])) . '">' . hsc(strtoupper($book['id'])) . '</a><div class="directory-tags">';
         foreach (elog_workspace_facets() as $key => $label) foreach ($book['display'][$key] as $value) {
             $tagQuery = $query;
             $tagQuery['directory_' . $key] = $value;
             echo '<a href="' . hsc(wl($conf['start'], $tagQuery, false, '&')) . '"><b>' . hsc($label) . '</b> ' . hsc($value) . '</a>';
         }
-        echo '</div></div><div class="directory-stats">' . (int)$book['count'] . ($book['count'] === 1 ? ' entry' : ' entries');
-        if ($book['first']) echo '<br><span>' . hsc(date('Y-m-d', $book['first'])) . ' – ' . hsc(date('Y-m-d', $book['last'])) . '</span>';
-        echo '</div>';
+        echo '</div></th><td class="directory-first">' . ($book['first'] ? '<time datetime="' . hsc(date('c', $book['first'])) . '">' . hsc(date('j M Y', $book['first'])) . '</time>' : '—') . '</td>';
+        echo '<td class="directory-last"><span class="directory-mobile-label">Last entry · </span>' . ($book['last'] ? '<time datetime="' . hsc(date('c', $book['last'])) . '">' . hsc(date('j M Y H:i', $book['last'])) . '</time>' : '—') . '</td>';
+        echo '<td class="directory-count">' . (int)$book['count'] . '<span class="directory-mobile-label">' . ($book['count'] === 1 ? ' entry' : ' entries') . '</span></td>';
         if (!empty($INFO['isadmin'])) {
-            echo '<details class="directory-editor"><summary aria-label="Edit tags for ' . hsc($book['id']) . '">⋯</summary><form method="post" action="' . hsc(wl($conf['start'])) . '"><h4>Edit tags: ' . hsc($book['id']) . '</h4><p>Separate values with commas. Years must use four digits.</p><input type="hidden" name="do" value="elog_tags"><input type="hidden" name="sectok" value="' . hsc(getSecurityToken()) . '"><input type="hidden" name="book" value="' . hsc($book['id']) . '"><input type="hidden" name="tag_version" value="' . hsc(elog_workspace_tag_version($book['tags'])) . '">';
+            echo '<td class="directory-actions"><details class="directory-editor"><summary aria-label="Edit tags for ' . hsc($book['id']) . '">⋯</summary><form method="post" action="' . hsc(wl($conf['start'])) . '"><h4>Edit tags: ' . hsc($book['id']) . '</h4><p>Separate values with commas. Years must use four digits.</p><input type="hidden" name="do" value="elog_tags"><input type="hidden" name="sectok" value="' . hsc(getSecurityToken()) . '"><input type="hidden" name="book" value="' . hsc($book['id']) . '"><input type="hidden" name="tag_version" value="' . hsc(elog_workspace_tag_version($book['tags'])) . '">';
             foreach (elog_workspace_facets() as $key => $label) echo '<label>' . hsc($label) . '<input name="tags[' . hsc($key) . ']" value="' . hsc(implode(', ', $book['tags'][$key])) . '"></label>';
-            echo '<button type="submit">Save tags</button></form></details>';
+            echo '<button type="submit">Save tags</button></form></details></td>';
         }
-        echo '</article>';
+        echo '</tr>';
     }
-    if (!$matched) echo '<p class="directory-empty">No matching logbooks.</p>';
-    echo '</div></section>';
+    if ($matching) echo '</tbody></table>';
+    else echo '<p class="directory-empty">No matching logbooks.</p>';
+    echo '</section>';
     if (!empty($parts[1])) echo '<details class="workspace-site-content"><summary>Using this logbook</summary>' . $parts[1] . '</details>';
 }
 

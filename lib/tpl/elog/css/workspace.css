@@ -337,21 +337,6 @@ body.elog-print-preview {
         display: none;
     }
 }
-.workspace-entry-heading {
-    background: var(--elog-canvas);
-    padding: 22px 0 14px;
-}
-.workspace-entry-heading h1 {
-    font-size: 28px;
-    line-height: 1.2;
-    font-weight: 600;
-    margin: 0;
-    overflow-wrap: anywhere;
-}
-.workspace-entry-heading span {
-    color: var(--elog-muted);
-    font-size: 13px;
-}
 .workspace-width {
     flex: 0 0 auto;
 }
@@ -363,7 +348,6 @@ body.elog-print-preview {
 /* Keep wiki headings aligned with the workspace typeface. */
 body.elog-workspace .page-content h1,
 body.elog-workspace .page-content h2,
-body.elog-workspace .workspace-entry-heading h1,
 body.elog-workspace .workspace-main > h1 {
     font-family: 'IBM Plex Sans', system-ui, sans-serif !important;
     font-weight: 600;
@@ -378,8 +362,7 @@ body.elog-workspace .workspace-main > h1 {
     display: none;
 }
 
-body.elog-workspace .page-content :is(h1, h2, h3),
-.workspace-entry-heading h1 {
+body.elog-workspace .page-content :is(h1, h2, h3) {
     color: var(--elog-ink);
 }
 .workspace-intro p {
