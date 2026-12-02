@@ -6,8 +6,8 @@
   gap: 8px;
   margin: 0 0 16px;
   padding: 12px;
-  border: 1px solid #d3ded9;
-  background: #f2f6f4;
+  border: 1px solid var(--elog-line);
+  background: var(--elog-rail);
   border-radius: 4px;
 }
 .elog-list-controls label {
@@ -15,7 +15,7 @@
   flex-direction: column;
   gap: 3px;
   margin: 0;
-  color: #455854;
+  color: var(--elog-secondary);
   font-size: 12px;
   font-weight: 600;
 }
@@ -26,14 +26,14 @@
   border: 1px solid #bfcfc7;
   border-radius: 4px;
   background: white;
-  color: #192a29;
+  color: var(--elog-ink);
   font: inherit;
   font-size: 13px;
 }
 .elog-list-controls button {
-  background: #175953;
+  background: var(--elog-selected);
   color: white;
-  border-color: #175953;
+  border-color: var(--elog-selected);
   font-weight: 600;
 }
 .elog-list-modes {
@@ -45,22 +45,22 @@
 }
 .elog-list-modes a, .elog-pagination a {
   padding: 5px 10px;
-  color: #455854;
+  color: var(--elog-secondary);
   font-size: 13px;
   text-decoration: none;
   border-radius: 4px;
 }
 .elog-list-modes a[aria-current], .elog-pagination a[aria-current] {
-  background: #175953;
+  background: var(--elog-selected);
   color: white;
 }
 .elog-result-count {
   margin-left: auto;
-  color: #52645f;
+  color: var(--elog-muted);
   font-size: 13px;
 }
 .elog-records {
-  border: 1px solid #d3ded9;
+  border: 1px solid var(--elog-line);
   border-radius: 4px;
   overflow: hidden;
   background: white;
@@ -68,7 +68,7 @@
 .elog-record {
   display: grid;
   grid-template-columns: 104px minmax(0, 1fr);
-  border-bottom: 1px solid #d3ded9;
+  border-bottom: 1px solid var(--elog-line);
 }
 .elog-record:last-child {
   border-bottom: 0;
@@ -78,13 +78,13 @@
   flex-direction: column;
   gap: 4px;
   padding: 12px;
-  border-right: 1px solid #d3ded9;
-  background: #f2f6f4;
-  color: #52645f;
+  border-right: 1px solid var(--elog-line);
+  background: var(--elog-rail);
+  color: var(--elog-muted);
   font: 12px/1.45 ui-monospace, monospace;
 }
 .elog-record-stamp a {
-  color: #52645f;
+  color: var(--elog-muted);
 }
 .elog-record-main {
   min-width: 0;
@@ -96,8 +96,18 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-.elog-record-title a, .elog-record-meta a, .elog-entry-details a {
-  color: #10645c;
+.elog-record-title > a {
+  color: var(--elog-ink);
+}
+.elog-record-meta a {
+  color: var(--elog-secondary);
+}
+.elog-entry-details a {
+  color: var(--elog-link);
+}
+.elog-record-title > a:hover, .elog-record-meta a:hover {
+  color: var(--elog-link-hover);
+  text-decoration: underline;
 }
 .elog-record-meta {
   display: flex;
@@ -105,7 +115,7 @@
   align-items: center;
   gap: 4px 12px;
   margin-top: 5px;
-  color: #52645f;
+  color: var(--elog-muted);
   font-size: 12px;
 }
 .elog-tags {
@@ -117,7 +127,7 @@
   text-decoration: none;
 }
 .elog-attachment-indicator, .elog-replies {
-  color: #52645f;
+  color: var(--elog-muted);
   font-size: 12px;
   font-weight: 400;
   white-space: nowrap;
@@ -143,9 +153,9 @@
 }
 .elog-entry-details {
   margin: 0 0 16px;
-  border: 1px solid #d3ded9;
+  border: 1px solid var(--elog-line);
   border-radius: 4px;
-  background: #f2f6f4;
+  background: var(--elog-rail);
   font-size: 13px;
 }
 .elog-entry-details summary {
@@ -161,7 +171,7 @@
   padding: 0 12px 12px;
 }
 .elog-entry-details dt {
-  color: #52645f;
+  color: var(--elog-muted);
   font-weight: 500;
 }
 .elog-entry-details dd {
@@ -198,7 +208,7 @@
 
 .elog-record-body summary {
   width: fit-content;
-  color: #10645c;
+  color: var(--elog-link);
   cursor: pointer;
 }
 
@@ -219,7 +229,7 @@
 
 .elog-print-filters,
 .elog-print-attachments {
-  color: #455854;
+  color: var(--elog-secondary);
   font-size: 13px;
 }
 
@@ -237,7 +247,7 @@
 }
 .elog-filter-details summary {
   width: fit-content;
-  color: #10645c;
+  color: var(--elog-link);
   cursor: pointer;
   font-weight: 600;
 }
@@ -255,16 +265,19 @@
   font-size: 12px;
 }
 .elog-active-filters a {
-  color: #10645c;
+  color: var(--elog-link);
 }
 body.elog-workspace .page-content .elog-record-day {
   margin: 0;
   padding: 7px 12px;
-  border-bottom: 1px solid #d3ded9;
-  background: #eaf1ed;
-  color: #263b3b;
+  border-bottom: 1px solid var(--elog-line);
+  background: var(--elog-canvas);
+  color: var(--elog-secondary);
   font-size: 13px;
   font-weight: 600;
+}
+.elog-mode-compact .elog-record-stamp {
+  background: var(--elog-paper);
 }
 .elog-record-stamp time {
   white-space: nowrap;
@@ -273,7 +286,7 @@ body.elog-workspace .page-content .elog-record-day {
   content: '·';
   display: inline-block;
   padding: 0 5px;
-  color: #52645f;
+  color: var(--elog-muted);
   text-decoration: none;
 }
 @media (max-width: 600px) {
@@ -287,4 +300,108 @@ body.elog-workspace .page-content .elog-record-day {
   .elog-record { grid-template-columns: 72px minmax(0, 1fr); }
   .elog-mode-compact .elog-record-stamp,
   .elog-mode-compact .elog-record-main { padding-top: 5px; padding-bottom: 5px; }
+}
+
+/* Book view follows the native date groups and compact toolbar. */
+.elog-list-toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.elog-list-controls {
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.elog-list-controls .elog-find { flex: 0 1 190px; }
+.elog-list-controls .elog-category { flex: 0 1 155px; }
+.elog-list-controls .elog-category select { width: 100%; }
+.elog-filter-details { flex: 0 0 auto; position: relative; }
+.elog-filter-details summary { padding: 5px 2px; white-space: nowrap; }
+.elog-filter-fields {
+  position: absolute;
+  z-index: 5;
+  top: 100%;
+  right: 0;
+  width: min(330px, 85vw);
+  padding: 12px;
+  border: 1px solid var(--elog-line);
+  border-radius: 4px;
+  background: var(--elog-paper);
+  box-shadow: 0 4px 14px #0002;
+}
+.elog-active-filters { flex-basis: 100%; }
+.elog-list-modes {
+  gap: 0;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid var(--elog-line);
+  border-radius: 4px;
+  background: var(--elog-paper);
+}
+.elog-list-modes a { padding: 5px 10px; }
+.elog-result-count { margin: 8px 0 0; }
+.elog-records { border: 0; overflow: visible; background: transparent; }
+.elog-day { margin-top: 20px; }
+body.elog-workspace .page-content .elog-record-day {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--elog-ink);
+  font-size: 14px;
+}
+.elog-record-day::after { content: ''; flex: 1; border-top: 1px solid var(--elog-line); }
+.elog-day-sheet { overflow: hidden; border: 1px solid var(--elog-line); border-radius: 4px; background: var(--elog-paper); }
+.elog-record-stamp { position: relative; padding: 16px 12px; }
+.elog-record-stamp::after {
+  content: '';
+  position: absolute;
+  top: 23px;
+  right: -4px;
+  width: 7px;
+  height: 7px;
+  border: 2px solid var(--elog-link);
+  border-radius: 50%;
+  background: var(--elog-paper);
+}
+.elog-record-main { padding: 14px 20px 16px; }
+.elog-mode-threaded .elog-record-main {
+  padding-inline-start: calc(20px + min(var(--thread-depth, 0), 5) * 18px);
+}
+.elog-record-main.elog-has-preview { display: grid; grid-template-columns: minmax(0, 1fr) 152px; gap: 20px; align-items: start; }
+.elog-record-title { font-size: 18px; line-height: 1.35; }
+.elog-record-meta { margin: 3px 0 8px; font-size: 13px; }
+.elog-full-entry-body { margin-top: 8px; font-size: 15px; line-height: 1.5; }
+.elog-record-preview { min-width: 0; font-size: 12px; color: var(--elog-muted); overflow-wrap: anywhere; }
+.elog-workspace .elog-record-preview img { display: block; width: 100%; height: 88px; object-fit: contain; background: var(--elog-rail); border-radius: 2px; }
+.elog-record-preview small { display: block; margin-top: 3px; }
+.elog-plot-preview > [data-elog-root-lazy] { width: 100%; height: 100%; }
+.elog-plot-preview { height: 88px; overflow: hidden; background: var(--elog-rail); }
+.elog-mode-compact .elog-record-stamp::after { display: none; }
+@media (max-width: 650px) {
+  .elog-mode-threaded .elog-record-main { padding-inline-start: calc(10px + min(var(--thread-depth, 0), 3) * 12px); }
+  .elog-list-controls { padding: 0; }
+  .elog-list-controls .elog-find { flex: 1 1 130px; }
+  .elog-list-controls .elog-category { flex: 1 1 120px; }
+  .elog-list-modes { max-width: 100%; }
+  .elog-mode-full .elog-record { display: block; border-left: 2px solid var(--elog-line); }
+  .elog-mode-full .elog-record-stamp { flex-direction: row; gap: 10px; align-items: baseline; padding: 12px 16px 0; border: 0; background: transparent; }
+  .elog-mode-full .elog-record-stamp::after { display: none; }
+  .elog-mode-full .elog-record-main, .elog-mode-full .elog-record-main.elog-has-preview { display: block; padding: 4px 16px 14px; }
+  .elog-record-preview { margin-top: 8px; }
+  .elog-workspace .elog-record-preview img, .elog-plot-preview { width: 120px; height: 70px; }
+}
+@media print {
+  .elog-day-sheet { border-color: #bbb; }
+  .elog-record-stamp::after { display: none; }
 }

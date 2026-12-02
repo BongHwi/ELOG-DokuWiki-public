@@ -74,3 +74,11 @@ label='Print includes non-image attachment filename'; check has '1_notes.txt' "$
 label='Print omits site navigation'; check lacks 'class="workspace-mast"' "$work/print"
 label='Print omits list controls'; check lacks 'class="elog-list-controls"' "$work/print"
 label='Print exposes an explicit print action'; check has 'window.print()' "$work/print"
+
+# A logbook can retain all its numbered entries after its optional start page was deleted.
+mv "$root/data/pages/$book/start.txt" "$work/start.txt"
+curl -fsS "$base?id=$book:start" > "$work/virtual-book"
+label='Existing logbook without a start page opens directly in Full'; check has 'elog-mode-full' "$work/virtual-book"
+label='Virtual logbook retains its readable entries'; check has 'Matching sample' "$work/virtual-book"
+label='Virtual book does not render a deleted-page notice'; check lacks 'This page does not exist anymore' "$work/virtual-book"
+label='Virtual book does not render a missing-page notice'; check lacks 'This topic does not exist yet' "$work/virtual-book"
