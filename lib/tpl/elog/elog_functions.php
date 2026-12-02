@@ -1861,31 +1861,31 @@ function elog_render_attachments_inline($id) {
 }
 
 /** Render a gallery of images belonging to readable, existing entries. */
-function elog_render_gallery($ns) {
+function elog_render_gallery($ns, $pages = null) {
     if (!$ns) return;
+    $pages = $pages ?? elog_get_pages($ns);
+    $files = elog_attachment_files($ns);
     $images = [];
-    foreach (elog_attachment_files($ns) as $number => $files) {
-        $id = $ns . ':' . $number;
-        if (!elog_entry_is_readable($id)) continue;
-        foreach ($files as $file) {
-            if (elog_is_image_attachment($file['name'])) {
-                $file['id'] = $id;
-                $file['number'] = $number;
-                $images[] = $file;
-            }
+    foreach ($pages as $page) {
+        foreach ($files[$page['id']] ?? [] as $file) {
+            if (!elog_is_image_attachment($file['name'])) continue;
+            $images[] = $file + ['entry' => $page];
         }
     }
     usort($images, function($a, $b) { return $b['mtime'] <=> $a['mtime']; });
     if (!$images) {
-        echo '<div class="alert alert-info">No images found in this logbook.</div>';
+        echo '<div class="gallery-empty">No photos yet.</div>';
         return;
     }
-    echo '<div class="row row-cols-2 row-cols-sm-3 row-cols-md-4 row-cols-lg-6 g-3">';
+    echo '<div class="gallery" aria-label="Photos">';
     foreach ($images as $image) {
-        $src = ml($ns . ':' . $image['name'], ['w' => 300, 'h' => 300]);
-        echo '<div class="col"><div class="card h-100 shadow-sm"><a href="' . wl($image['id']) . '">';
-        echo '<img src="' . $src . '" class="card-img-top" alt="' . hsc($image['name']) . '" style="height:150px; object-fit:cover;"></a>';
-        echo '<div class="card-footer p-1 text-center small"><a href="' . wl($image['id']) . '" class="text-decoration-none">Log #' . hsc($image['number']) . '</a></div></div></div>';
+        $entry = $image['entry'];
+        $name = $image['name'];
+        $src = ml($ns . ':' . $name, ['w' => 720]);
+        echo '<article class="gallery-card sheet"><a href="' . wl($entry['full_id']) . '">';
+        echo '<img class="photo" src="' . $src . '" alt="" loading="lazy">';
+        echo '<h2>' . hsc($name) . '</h2></a>';
+        echo '<span class="range">#' . hsc($entry['id']) . ' · ' . hsc($entry['subject']) . '</span></article>';
     }
     echo '</div>';
 }

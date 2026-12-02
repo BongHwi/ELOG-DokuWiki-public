@@ -15,7 +15,12 @@ $isLogEntry = elog_is_log_entry($ID);
 $isBook = !$isHelpNs && elog_is_logbook_root();
 $readable = auth_quickaclcheck($ID) >= AUTH_READ;
 $isEntryView = $isLogEntry && !empty($INFO['exists']) && $ACT === 'show' && empty($REV) && empty($DATE_AT) && $readable;
-$isBookView = $isBook && $ACT === 'show' && empty($REV) && empty($DATE_AT) && $readable;
+// DokuWiki can normalize a gallery action to 'show' before rendering the template.
+$requestedAction = $_REQUEST['do'] ?? '';
+$galleryAction = in_array($requestedAction, ['photos', 'rootplots'], true) ? $requestedAction : $ACT;
+$isPhotos = $galleryAction === 'photos';
+$isRootPlots = $galleryAction === 'rootplots';
+$isBookView = $isBook && ($ACT === 'show' || $isPhotos || $isRootPlots) && empty($REV) && empty($DATE_AT) && $readable;
 $isPrint = isset($_GET['elog_print']) && $_GET['elog_print'] === '1' && ($isEntryView || $isBookView);
 if (!$isPrint) elog_workspace_handle_tags();
 $fixedWidth = isset($_COOKIE['elog_fixed_width']) && $_COOKIE['elog_fixed_width'] === '1';
@@ -112,9 +117,9 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
     <nav class="workspace-book-actions" aria-label="Logbook actions">
         <?php if (elog_can_post(getNS($bookId))): ?><a class="workspace-primary action-primary" href="<?php echo wl($bookId, 'do=newlog') ?>">New Log</a><?php endif; ?>
         <a href="<?php echo wl($bookId, elog_list_state()) ?>#elog-find">Find</a>
-        <span class="workspace-section-links section-links" role="group" aria-label="Logbook sections"><a class="workspace-section-link" href="<?php echo wl($bookId, elog_list_state()) ?>"<?php echo $isBookView ? ' aria-current="page"' : '' ?>>Entries <span><?php echo count($bookPages) ?></span></a>
-        <a class="workspace-section-link" href="<?php echo wl($bookId, 'do=photos') ?>"<?php echo ($ACT === 'photos' || ($_REQUEST['do'] ?? '') === 'photos') ? ' aria-current="page"' : '' ?>>Photos <span><?php echo $photoCount ?></span></a>
-        <a class="workspace-section-link" href="<?php echo wl($bookId, 'do=rootplots') ?>"<?php echo ($ACT === 'rootplots' || ($_REQUEST['do'] ?? '') === 'rootplots') ? ' aria-current="page"' : '' ?>>ROOT plots <span><?php echo $plotCount ?></span></a></span>
+        <span class="workspace-section-links section-links" role="group" aria-label="Logbook sections"><a class="workspace-section-link" href="<?php echo wl($bookId, elog_list_state()) ?>"<?php echo $isBookView && !$isPhotos && !$isRootPlots ? ' aria-current="page"' : '' ?>>Entries <span><?php echo count($bookPages) ?></span></a>
+        <a class="workspace-section-link" href="<?php echo wl($bookId, 'do=photos') ?>"<?php echo $isPhotos ? ' aria-current="page"' : '' ?>>Photos <span><?php echo $photoCount ?></span></a>
+        <a class="workspace-section-link" href="<?php echo wl($bookId, 'do=rootplots') ?>"<?php echo $isRootPlots ? ' aria-current="page"' : '' ?>>ROOT plots <span><?php echo $plotCount ?></span></a></span>
     </nav>
     <?php endif; ?>
     <?php if ($isHomePage && !empty($INFO['isadmin'])): ?>
@@ -162,11 +167,9 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
         $ns = getNS($ID); $meta = elog_get_existing_metadata($ns); $parent_data = elog_get_entry_data($ID);
         $reply_data = ['type' => $parent_data['type'], 'category' => $parent_data['category'], 'tags' => '', 'subject' => 'Re: ' . preg_replace('/^Re:\s*/i', '', $parent_data['subject']), 'reply_to' => noNS($ID), 'content' => ''];
         elog_render_log_form($ns, $meta['categories'], $meta['tags'], 'new', $reply_data);
-    } elseif (in_array(($_REQUEST['do'] ?? ''), ['photos', 'rootplots'], true) && (!$isBook || !$readable)) {
+    } elseif (($isPhotos || $isRootPlots) && !$isBookView) {
         echo '<div class="alert alert-warning">You do not have permission to view this logbook.</div>';
-    } elseif ($ACT == 'photos' || ($_REQUEST['do'] ?? '') == 'photos') {
-        echo '<h1>Photo Gallery</h1>'; elog_render_gallery(getNS($ID));
-    } elseif ($ACT == 'rootplots' || ($_REQUEST['do'] ?? '') == 'rootplots') {
+    } elseif ($isRootPlots) {
         echo '<h1>ROOT Plots</h1>'; elog_render_root_gallery(getNS($ID));
     } elseif ($isHomePage && $readable) {
         elog_workspace_render_home();
@@ -184,7 +187,8 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
             echo '<p class="range">' . hsc($range . ' · ' . date('T', $last)) . '</p>';
         }
         echo '</div>';
-        elog_render_list(false, $bookPages);
+        if ($isPhotos) elog_render_gallery(getNS($ID), $bookPages);
+        else elog_render_list(false, $bookPages);
     } else {
         if (!$isPrint) {
             $current_url = wl($ID, '', true, '&');
@@ -248,7 +252,10 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
 </script>
 <?php endif; ?>
 <?php if (!$isPrint): ?>
-<footer class="workspace-wrap workspace-footer"><div class="workspace-footer-brand"><strong>E-Log</strong><span><?php tpl_license('button', true, false, false); ?></span><small>Theme by <a href="mailto:lim+elog-contact@cns.s.u-tokyo.ac.jp">Bong-Hwi Lim (UTokyo)</a></small></div><small>Driver: DokuWiki</small></footer>
+<footer class="workspace-wrap workspace-footer footer">
+    <div class="license-badge"><?php tpl_license('button', true, false, false); ?></div>
+    <p>ELOG theme by <a class="theme-credit" href="mailto:lim+elog-contact@cns.s.u-tokyo.ac.jp">Bong-Hwi Lim (UTokyo)</a><br>Driver: DokuWiki</p>
+</footer>
 <div class="no"><?php tpl_indexerWebBug() ?></div>
 <?php endif; ?>
 </body></html>

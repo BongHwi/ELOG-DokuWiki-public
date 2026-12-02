@@ -25,10 +25,17 @@
 .elog-workspace .workspace-books a, .elog-workspace .workspace-user-menu > summary { overflow-wrap: anywhere; }
 .elog-workspace .workspace-menu > summary { color: var(--elog-link); }
 .elog-workspace .workspace-user-menu > summary { color: var(--elog-mast-subtext); }
-.elog-workspace .workspace-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; padding: 16px 0 24px; font-size: 12px; line-height: 1.5; text-align: left; }
-.elog-workspace .workspace-footer-brand { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
-.elog-workspace .workspace-footer-brand strong { color: var(--elog-brand); font-size: 16px; }
-.elog-workspace .workspace-footer small { font-size: inherit; }
+.workspace-footer.footer {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 16px 0 24px;
+    text-align: center;
+    font: 400 12px/1.5 'IBM Plex Sans', system-ui, sans-serif;
+}
+.workspace-footer .license-badge { display: inline-flex; padding: 4px; }
+.workspace-footer p { margin: 0; }
 
 @media (max-width: 490px) {
     .workspace-action-row.action-links { gap: 2px 12px; }

@@ -54,6 +54,13 @@ label='Member cannot change directory facets'; check cmp "$work/saved-tags" "$ta
 curl -fsS --data-urlencode id=start --data-urlencode do=elog_tags --data-urlencode "book=$book" --data-urlencode "tag_version=$version" --data-urlencode 'tags[group]=Unauthorized' "$base" > /dev/null
 label='Guest cannot change directory facets'; check cmp "$work/saved-tags" "$tagfile"
 
+curl -fsS "$base?id=demo:start&do=photos" > "$work/photos"
+label='Only Photos is the current section in the photo gallery'
+check test "$(grep 'class="workspace-section-link"' "$work/photos" | grep -o 'aria-current="page"' | wc -l)" -eq 1
+label='Photos tab carries the current marker'; check has 'aria-current="page">Photos ' "$work/photos"
+label='Photo card shows the attachment name and its source entry'
+check sh -c 'grep -Fq ">2_cat.jpg</h2>" "$1" && grep -Fq "#2 · Image Upload Test" "$1"' _ "$work/photos"
+
 query="id=$book:start&find_id=Matching%20sample&filter_type=Shift&filter_category=Test&filter_tag=qa"
 for mode in full summary compact threaded; do
     curl -fsS "$base?$query&mode=$mode" > "$work/$mode"

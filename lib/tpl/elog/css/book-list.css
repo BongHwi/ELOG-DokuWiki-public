@@ -63,3 +63,11 @@ body.elog-workspace .page-content .copy h2 { margin: 16px 0 4px; font-size: 17px
   .elog-workspace .elog-mode-full .thumb img, .elog-mode-full .elog-plot-preview { width: 76px; height: 50px; }
   .elog-mode-full .thumb small { margin: 0; }
 }
+
+/* DokuWiki sets image heights and wiki heading sizes on page content. */
+.elog-workspace .page-content .gallery-card img { height: auto; vertical-align: baseline; }
+.elog-workspace .page-content .gallery-card h2 { margin: 8px 0; font-size: 18px; line-height: 1.28; color: inherit; overflow-wrap: anywhere; }
+.gallery-card .range { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.gallery-card a { text-decoration: none; }
+.gallery-card a:hover h2 { text-decoration: underline; }
+.gallery-empty { padding: 24px; background: var(--paper); border: 1px solid var(--line); border-radius: 5px; }
