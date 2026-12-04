@@ -33,7 +33,7 @@ The web interface lives in `lib/tpl/elog/`.
 
 DokuWiki ACL levels are cumulative (upload > create > edit), so the ACL alone cannot express "may create and upload, but may not edit". The `elogguard` plugin (`lib/plugins/elogguard/`) adds that rule for everyone who is not an administrator:
 
-- A page save is allowed only when it creates a new page and the user is logged in with create rights. Edits, deletions and reverts are refused. This covers the web editor, the template forms and XML-RPC, because all of them save through `saveWikiText()`.
+- A page save is allowed when it creates a new page and the user is logged in with create rights. The dedicated book-information form also permits a logbook manager to save a readable logbook's start page. Other edits, deletions and reverts are refused. This covers the web editor, the template forms and XML-RPC, because all of them save through `saveWikiText()`.
 - The editor actions (`edit`, `save`, `preview`, drafts, `revert`) are turned into `show`, and section edit buttons are not rendered.
 - ELOG administrator edits and deletions use the same page lock and compare the submitted source digest with the current page. A stale submission leaves the current entry and its attachments intact.
 - On standard media uploads, the guard checks numbered logbook attachment IDs and staged ROOT IDs under a lock. Members can add new attachments. Only administrators can replace or delete existing ones, restore old revisions, or change their JPEG metadata.
@@ -82,12 +82,14 @@ Stored at `data/media/[logbook]/[id]_[timestamp]_[index]_[filename]`.
 | `elog_render_list()` | Log table with filtering, pagination, view modes |
 | `elog_render_attachments()` | Image display and admin deletion |
 | `elog_render_gallery()` | Photo gallery view |
-| `elog_handle_logbook_admin()` | Create logbooks (admin only). Operators archive completed books by reducing their existing ACL grants in place. |
+| `elog_handle_logbook_admin()` | Create logbooks (site admin or logbook manager). Operators archive completed books by reducing their existing ACL grants in place. |
 | `elog_get_logbooks()` | List logbooks with ACL filtering |
 
 ## Authentication & ACL
 
 Uses DokuWiki's built-in ACL system. Permission levels:
+
+Site administrators can assign the `logbook_manager` group in Configure > User Manager. Members can create logbooks and use the logbook menu to create or edit the start page of any logbook they can read. This role grants no entry-editing or attachment-removal access. Logbook creation requires read access to the new namespace under the existing ACL. The group can update information in readable, read-only namespaces, so remove its read access where that management access is not wanted.
 
 | Level | Meaning |
 |-------|---------|

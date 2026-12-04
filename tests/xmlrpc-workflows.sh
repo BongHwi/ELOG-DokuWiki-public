@@ -8,7 +8,12 @@ wiki_dir=$2
 report=$3
 ns=${E2E_PUB:-demo}
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+cp "$wiki_dir/conf/acl.auth.php" "$work/acl.auth.php"
+cleanup() {
+  cp "$work/acl.auth.php" "$wiki_dir/conf/acl.auth.php"
+  rm -rf "$wiki_dir/data/pages/xmlrpcstart" "$wiki_dir/data/meta/xmlrpcstart" "$wiki_dir/data/attic/xmlrpcstart" "$work"
+}
+trap cleanup EXIT
 pass=0
 fail=0
 : > "$report"
@@ -114,6 +119,16 @@ label='Posting without rights returns an error'
 check bash -c '! "$1/elog_post.sh" --ns private --type General --tags e2e --subject denied --body denied > "$2" 2>&1' _ "$client_dir" "$work/denied.out"
 label='Permission error is reported as an XML-RPC fault'
 check grep -qF 'XML-RPC fault' "$work/denied.out"
+
+mkdir -p "$wiki_dir/data/pages/xmlrpcstart"
+chown www-data:www-data "$wiki_dir/data/pages/xmlrpcstart"
+printf 'xmlrpcstart:*\t@member\t8\n' >> "$wiki_dir/conf/acl.auth.php"
+cat > "$work/start.xml" <<'XML'
+<?xml version="1.0"?><methodCall><methodName>wiki.putPage</methodName><params><param><value><string>xmlrpcstart:start</string></value></param><param><value><string>Unauthorized book introduction</string></value></param><param><value><struct/></value></param></params></methodCall>
+XML
+curl -fsS --user "$ELOG_USER:$ELOG_PASS" -H 'Content-Type: text/xml' --data-binary @"$work/start.xml" "$ELOG_URL/lib/exe/xmlrpc.php" > "$work/start-response"
+label='Member cannot create a logbook start page through XML-RPC'
+check test ! -f "$wiki_dir/data/pages/xmlrpcstart/start.txt"
 
 printf 'Summary: %d passed, %d failed\n' "$pass" "$fail" | tee -a "$report"
 [[ $fail -eq 0 ]]

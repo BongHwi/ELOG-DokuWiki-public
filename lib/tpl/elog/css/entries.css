@@ -389,6 +389,8 @@ body.elog-workspace .page-content .elog-record-day {
 .elog-plot-preview { height: 88px; overflow: hidden; background: var(--elog-rail); }
 .elog-mode-compact .elog-record-stamp::after { display: none; }
 @media (max-width: 650px) {
+  .elog-mode-threaded .elog-record { grid-template-columns: 100px minmax(0, 1fr); }
+  .elog-mode-threaded .elog-record-stamp { padding-inline: 8px; }
   .elog-mode-threaded .elog-record-main { padding-inline-start: calc(10px + min(var(--thread-depth, 0), 3) * 12px); }
   .elog-list-controls { padding: 0; }
   .elog-list-controls .elog-find { flex: 1 1 130px; }

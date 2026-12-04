@@ -1,4 +1,5 @@
 <?php
+require_once DOKU_INC . 'lib/plugins/elogguard/permissions.php';
 /**
  * Helper functions for the elog template
  */
@@ -156,7 +157,13 @@ function elog_render_page_edit_actions($id, $digest, $label = '') {
     if (empty($INFO['isadmin'])) return;
     ?>
     <a href="<?php echo wl($id, 'do=edit') ?>">Edit<?php echo hsc($label) ?></a>
-    <?php if ($digest !== ''): ?><form method="post" action="<?php echo wl($id) ?>" onsubmit="return confirm('Delete this page?');"><input type="hidden" name="do" value="delete_page"><input type="hidden" name="source_digest" value="<?php echo hsc($digest) ?>"><input type="hidden" name="sectok" value="<?php echo getSecurityToken() ?>"><button type="submit">Delete<?php echo hsc($label) ?></button></form><?php endif;
+    <?php elog_render_page_delete_action($id, $digest, $label);
+}
+
+function elog_render_page_delete_action($id, $digest, $label) {
+    global $INFO;
+    if (empty($INFO['isadmin']) || $digest === '') return;
+    ?><form method="post" action="<?php echo wl($id) ?>" onsubmit="return confirm('Delete this page?');"><input type="hidden" name="do" value="delete_page"><input type="hidden" name="source_digest" value="<?php echo hsc($digest) ?>"><input type="hidden" name="sectok" value="<?php echo getSecurityToken() ?>"><button type="submit">Delete<?php echo hsc($label) ?></button></form><?php
 }
 
 function elog_render_print_link($id, $query) {
@@ -240,83 +247,64 @@ function elog_render_controls($pages, $years, $current_filters) {
 
 /**
  * Build a threaded (tree) list from flat pages array
- * Returns flat array with thread_depth and reply_count added
+ * Groups visible entries by the newest creation time in each thread.
  */
 function elog_build_threaded_list($pages) {
-    // Index pages by their numeric ID
-    $by_id = [];
-    foreach ($pages as &$p) {
-        $by_id[$p['id']] = &$p;
-    }
-    unset($p);
-
-    // Build children map and count replies
+    $by_id = array_column($pages, null, 'id');
     $children = [];
-    foreach ($pages as &$p) {
-        $p['reply_count'] = 0;
-        $p['thread_depth'] = 0;
-        if (!empty($p['reply_to']) && isset($by_id[$p['reply_to']])) {
-            $children[$p['reply_to']][] = $p['id'];
-        }
-    }
-    unset($p);
-
-    // Count direct replies for each entry
-    foreach ($children as $parent_id => $child_ids) {
-        if (isset($by_id[$parent_id])) {
-            $by_id[$parent_id]['reply_count'] = count($child_ids);
-        }
-    }
-
-    // Find root entries (no reply_to, or reply_to parent not in filtered set)
     $roots = [];
-    foreach ($pages as $p) {
-        if (empty($p['reply_to']) || !isset($by_id[$p['reply_to']])) {
-            $roots[] = $p['id'];
-        }
+    foreach ($pages as $page) {
+        $parent = $page['reply_to'];
+        if ($parent !== '' && isset($by_id[$parent])) $children[$parent][] = $page['id'];
+        else $roots[] = $page['id'];
     }
 
-    // Sort roots by date descending (newest first)
-    usort($roots, function($a, $b) use ($by_id) {
-        return $by_id[$b]['date'] - $by_id[$a]['date'];
-    });
-
-    // DFS to build flat threaded list
-    $result = [];
-    $stack = [];
-    // Push roots in reverse so first root is processed first
-    for ($i = count($roots) - 1; $i >= 0; $i--) {
-        $stack[] = ['id' => $roots[$i], 'depth' => 0];
+    // Sort siblings chronologically; the stack visits the earliest first.
+    foreach ($children as &$child_ids) {
+        usort($child_ids, function($a, $b) use ($by_id) {
+            return ($by_id[$b]['date'] <=> $by_id[$a]['date']) ?: strnatcmp($b, $a);
+        });
     }
+    unset($child_ids);
 
+    // Include rootless cycles from imported data as separate threads.
+    $candidates = array_merge($roots, array_column($pages, 'id'));
+    $threads = [];
     $visited = [];
-    while (!empty($stack)) {
-        $item = array_pop($stack);
-        $id = $item['id'];
-        $depth = $item['depth'];
-
-        if (isset($visited[$id]) || !isset($by_id[$id])) continue;
-        $visited[$id] = true;
-
-        $entry = $by_id[$id];
-        $entry['thread_depth'] = min($depth, 10);
-        $result[] = $entry;
-
-        // Push children (sorted by date ascending, reversed for stack)
-        if (isset($children[$id])) {
-            $child_ids = $children[$id];
-            usort($child_ids, function($a, $b) use ($by_id) {
-                return $by_id[$b]['date'] - $by_id[$a]['date'];
-            });
-            foreach ($child_ids as $cid) {
-                $stack[] = ['id' => $cid, 'depth' => $depth + 1];
+    foreach ($candidates as $root_id) {
+        if (isset($visited[$root_id])) continue;
+        $stack = [['id' => $root_id, 'depth' => 0]];
+        $entries = [];
+        $latest_date = $by_id[$root_id]['date'];
+        $latest_id = $root_id;
+        while ($stack) {
+            $item = array_pop($stack);
+            $id = $item['id'];
+            if (isset($visited[$id])) continue;
+            $visited[$id] = true;
+            $entry = $by_id[$id];
+            $entry['thread_depth'] = min($item['depth'], 10);
+            $entry['reply_count'] = count($children[$id] ?? []);
+            $entries[] = $entry;
+            if ($entry['date'] > $latest_date || ($entry['date'] === $latest_date && strnatcmp($id, $latest_id) > 0)) {
+                $latest_date = $entry['date'];
+                $latest_id = $id;
+            }
+            foreach ($children[$id] ?? [] as $child_id) {
+                $stack[] = ['id' => $child_id, 'depth' => $item['depth'] + 1];
             }
         }
+        $threads[] = ['entries' => $entries, 'date' => $latest_date, 'id' => $latest_id];
     }
-
-    // Old or imported records may form a reply cycle and have no root.
-    foreach ($pages as $page) {
-        if (!isset($visited[$page['id']])) $result[] = $page;
+    usort($threads, function($a, $b) {
+        return ($b['date'] <=> $a['date']) ?: strnatcmp($b['id'], $a['id']);
+    });
+    $result = [];
+    foreach ($threads as $thread) {
+        foreach ($thread['entries'] as $entry) {
+            $entry['thread_date'] = $thread['date'];
+            $result[] = $entry;
+        }
     }
     return $result;
 }
@@ -375,10 +363,11 @@ function elog_render_list($print = false, $all_pages = null) {
     foreach ($display as $page) {
         $entry_url = wl($page['full_id'], elog_list_state());
         $depth = $state['mode'] === 'threaded' ? ($page['thread_depth'] ?? 0) : 0;
-        $day = date('Y-m-d', $page['date']);
+        $group_date = $state['mode'] === 'threaded' ? $page['thread_date'] : $page['date'];
+        $day = date('Y-m-d', $group_date);
         if ($day !== $previous_day) {
             if ($previous_day !== null) echo '</div></section>';
-            echo '<section class="elog-day day"><div class="day-head"><h2 class="elog-record-day date-label"><time datetime="' . $day . '">' . date('D, j M Y', $page['date']) . '</time></h2></div><div class="elog-day-sheet sheet">';
+            echo '<section class="elog-day day"><div class="day-head"><h2 class="elog-record-day date-label"><time datetime="' . $day . '">' . date('D, j M Y', $group_date) . '</time></h2></div><div class="elog-day-sheet sheet">';
             $previous_day = $day;
         }
         $data = elog_get_entry_data($page['full_id']);
@@ -391,7 +380,8 @@ function elog_render_list($print = false, $all_pages = null) {
         $plots = !$print && $state['mode'] === 'full' && !$image && !empty($data['root_plots']) ? elog_parse_root_plots($data['root_plots']) : [];
         $has_preview = (bool)($image || $plots);
         $full = $state['mode'] === 'full' && !$print;
-        echo '<article class="elog-record' . ($full ? ' record' : '') . '"><div class="elog-record-stamp' . ($full ? ' stamp' : '') . '"><time' . ($full ? ' class="clock"' : '') . ' datetime="' . date('c', $page['date']) . '">' . date('H:i:s', $page['date']) . '</time><a' . ($full ? ' class="number"' : '') . ' href="' . $entry_url . '">#' . hsc($page['id']) . '</a></div>';
+        $stamp = ($state['mode'] === 'threaded' ? date('j M Y', $page['date']) . '<br>' : '') . date('H:i:s', $page['date']);
+        echo '<article class="elog-record' . ($full ? ' record' : '') . '"><div class="elog-record-stamp' . ($full ? ' stamp' : '') . '"><time' . ($full ? ' class="clock"' : '') . ' datetime="' . date('c', $page['date']) . '">' . $stamp . '</time><a' . ($full ? ' class="number"' : '') . ' href="' . $entry_url . '">#' . hsc($page['id']) . '</a></div>';
         echo '<div class="elog-record-main' . ($full ? ' record-main' : '') . ($has_preview ? ' elog-has-preview has-media' : '') . '"' . ($depth ? ' style="--thread-depth:' . (int)$depth . '"' : '') . '><div class="elog-record-content"><div class="elog-record-title' . ($full ? ' record-titleline' : '') . '">';
         if ($depth) echo '<span aria-hidden="true">↳ </span>';
         if ($full) echo '<h2>';
@@ -399,7 +389,7 @@ function elog_render_list($print = false, $all_pages = null) {
         if ($full) echo '</h2>';
         $count = count($attachments[$page['id']] ?? []);
         if ($count && (!$full || !$has_preview)) echo ' <span class="elog-attachment-indicator" title="' . $count . ' attachment' . ($count === 1 ? '' : 's') . '">📎 ' . $count . '</span>';
-        if (!empty($page['reply_count'])) echo ' <span class="elog-replies">' . (int)$page['reply_count'] . ' replies</span>';
+        if (!empty($page['reply_count'])) echo ' <span class="elog-replies">' . (int)$page['reply_count'] . ($page['reply_count'] === 1 ? ' reply' : ' replies') . '</span>';
         echo ' <span class="elog-tags' . ($full ? ' tags' : '') . '">';
         foreach (array_filter(array_map('trim', explode(',', $page['tags'])), 'strlen') as $tag) {
             echo elog_tag_link($ID, $tag);
@@ -421,7 +411,7 @@ function elog_render_list($print = false, $all_pages = null) {
         echo '<div class="elog-full-entry-body' . ($full ? ' copy' : '') . '">' . p_render('xhtml', p_get_instructions($data['content']), $info) . '</div>';
         if ($print) {
             elog_render_attachments_inline($page['full_id']);
-            elog_render_root_plots($page['full_id']);
+            elog_render_root_plots($page['full_id'], true);
         } elseif ($state['mode'] !== 'full') {
             echo '<a href="' . $entry_url . '">Open entry and attachments</a></details>';
         }
@@ -464,7 +454,10 @@ function elog_is_log_entry($id) {
 
 /** Parse only the leading metadata block. Body lines may contain the same labels. */
 function elog_get_entry_data($id) {
-    $source = rawWiki($id);
+    return elog_parse_entry_source(rawWiki($id));
+}
+
+function elog_parse_entry_source($source) {
     $raw = str_replace(["\r\n", "\r"], "\n", $source);
     $data = ['type' => 'General', 'category' => 'General', 'tags' => '', 'author' => '',
         'subject' => '', 'reply_to' => '', 'root_plots' => '', 'source_digest' => hash('sha256', $source)];
@@ -704,6 +697,43 @@ function elog_jsroot_url() {
     return elog_frontend_asset_url('jsroot-7.8.0/modules/main.mjs', 'https://root.cern/js/7.8.0/modules/main.mjs');
 }
 
+/** Share JSROOT's exact-key handling between the entry viewer and file browser. */
+function elog_render_jsroot_reader() {
+    static $rendered = false;
+    if ($rendered) return;
+    $rendered = true;
+    echo <<<'HTML'
+<script>
+async function elogReadRootObject(file, path) {
+    if (!path.includes(';')) return file.readObject(path);
+
+    // JSROOT splits at the last semicolon even when it is part of the key.
+    // Resolve exact names first, including in directories, and add an explicit
+    // latest-cycle suffix so JSROOT keeps the complete name intact.
+    let remaining = path.replace(/^\/+/, '');
+    let directory = file;
+    let prefix = '';
+    while (directory && Array.isArray(directory.fKeys)) {
+        if (directory.fKeys.some(key => key && key.fName === remaining)) {
+            return file.readObject(path + ';-1');
+        }
+        const matches = directory.fKeys.filter(key => key &&
+            (key.fClassName === 'TDirectory' || key.fClassName === 'TDirectoryFile') &&
+            remaining.startsWith(key.fName + '/'));
+        if (!matches.length) break;
+        matches.sort((a, b) => b.fName.length - a.fName.length);
+        const name = matches[0].fName;
+        prefix += (prefix ? '/' : '') + name;
+        directory = await file.readObject(prefix + ';-1');
+        remaining = remaining.slice(name.length + 1);
+    }
+    // Preserve JSROOT's standard explicit cycle syntax when no exact key exists.
+    return file.readObject(path);
+}
+</script>
+HTML;
+}
+
 /** Decode structured references, retaining legacy strings for old entries. */
 function elog_parse_root_plots($value) {
     if (strpos($value, 'json:') === 0) {
@@ -715,7 +745,7 @@ function elog_parse_root_plots($value) {
                 if ($item !== '') $result[] = $item;
             } elseif (is_array($item) && isset($item['suffix'], $item['path'])
                 && is_string($item['suffix']) && is_string($item['path'])
-                && preg_match('/^[0-9]+_0_.+\.root$/i', $item['suffix'])
+                && preg_match('/^[0-9]+_[0-9]+_.+\.root$/i', $item['suffix'])
                 && cleanID($item['suffix']) === $item['suffix'] && strpos($item['suffix'], ':') === false
                 && $item['path'] !== '') {
                 $result[] = ['suffix' => $item['suffix'], 'path' => $item['path']];
@@ -757,19 +787,73 @@ function elog_form_wikitext($reply_to, $author = '') {
     return implode("\n", $lines) . "\n====== " . $subject . " ======\n\n" . $post->str('log_content');
 }
 
+/** CKGEdit is optional. Keep the source editor available if it is disabled. */
+function elog_ckgedit_renderer() {
+    static $renderer = null;
+    static $checked = false;
+    if ($checked) return $renderer;
+    $checked = true;
+    $base = DOKU_INC . 'lib/plugins/ckgedit/';
+    if (plugin_isdisabled('ckgedit') || !is_file($base . 'ckeditor/ckeditor.js')
+        || !is_file($base . 'script.js') || !is_file($base . 'scripts/parse_wiki-cmpr.js') || !is_file($base . 'renderer.php')
+        || !is_file($base . 'action/edit.php')) return null;
+    $plugin = plugin_load('action', 'ckgedit_edit');
+    if ($plugin && is_callable([$plugin, '_render_xhtml'])) $renderer = $plugin;
+    return $renderer;
+}
+
 function elog_handle_actions() {
     global $ID, $conf, $ACT, $INFO, $INPUT;
 
     $do = $_REQUEST['do'] ?? '';
 
+    if ($do === 'elog_book_info_edit' || $do === 'elog_book_info_save') {
+        if (!elog_can_manage_book_start($ID)) {
+            msg('You are not allowed to edit this logbook information.', -1);
+            return;
+        }
+        $ACT = 'book_info_form';
+        if ($do === 'elog_book_info_edit') return;
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !checkSecurityToken()) return;
+        $content = $_POST['book_info'] ?? '';
+        $digest = $_POST['source_digest'] ?? '';
+        if (!is_string($content) || !is_string($digest) || trim($content) === '') {
+            msg('Logbook information cannot be empty.', -1);
+            return;
+        }
+        if (elog_save_book_start($ID, cleanText($content), $digest, 'Updated logbook information')) {
+            send_redirect(wl($ID, '', true, '&'));
+        }
+        return;
+    }
+
     if ($do === 'elog_preview') {
-        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !elog_can_post(getNS($ID))
-            || auth_quickaclcheck($ID) < AUTH_READ || !checkSecurityToken()) {
+        $book_preview = ($_POST['editor_scope'] ?? '') === 'book';
+        $allowed = $book_preview ? elog_can_manage_book_start($ID)
+            : (elog_can_post(getNS($ID)) && auth_quickaclcheck($ID) >= AUTH_READ);
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !$allowed || !checkSecurityToken()) {
             http_response_code(403);
             exit;
         }
         header('Content-Type: text/html; charset=utf-8');
-        echo p_render('xhtml', p_get_instructions($INPUT->post->str('log_content')), $info);
+        $source = $INPUT->post->str('log_content');
+        if (($_POST['editor_format'] ?? '') === 'ckgedit') {
+            $renderer = elog_ckgedit_renderer();
+            if (!$renderer) {
+                http_response_code(503);
+                exit('CKGEdit is unavailable.');
+            }
+            try {
+                $rendered = $renderer->_render_xhtml($source);
+                if (!is_string($rendered)) throw new RuntimeException('CKGEdit rendering failed.');
+                echo $rendered;
+            } catch (Throwable $error) {
+                http_response_code(422);
+                exit('Could not prepare the visual editor.');
+            }
+        } else {
+            echo p_render('xhtml', p_get_instructions($source), $info);
+        }
         exit;
     }
 
@@ -900,11 +984,34 @@ function elog_handle_actions() {
                 return;
             }
 
-            $existing = elog_get_entry_data($real_id);
-            $content = elog_form_wikitext($existing['reply_to'], $existing['author']);
-            saveWikiText($real_id, $content, "Edited Log Entry");
+            $existing = elog_parse_entry_source($current_source);
+            $submitted_body = cleanText($INPUT->post->str('log_content'));
+            $content = cleanText(elog_form_wikitext($existing['reply_to'], $existing['author']));
+            $updated = elog_parse_entry_source($content);
+            $save_text = true;
+            if ($submitted_body === $existing['content']) {
+                $same_metadata = true;
+                foreach (['type', 'category', 'tags', 'author', 'subject', 'reply_to'] as $field) {
+                    if ($existing[$field] !== $updated[$field]) $same_metadata = false;
+                }
+                if (elog_parse_root_plots($existing['root_plots']) !== elog_parse_root_plots($updated['root_plots'])) $same_metadata = false;
+                if ($same_metadata) {
+                    $save_text = false;
+                } else {
+                    // Preserve the physical body bytes when DokuWiki's read hook
+                    // returns the normalised version of the same file.
+                    $source_bytes = @file_get_contents(wikiFN($real_id));
+                    if (!is_string($source_bytes) || cleanText($source_bytes) !== $current_source) $source_bytes = $current_source;
+                    $normalized_source = str_replace(["\r\n", "\r"], "\n", $source_bytes);
+                    $prefix_length = strlen($normalized_source) - strlen($existing['content']);
+                    $line_count = substr_count(substr($normalized_source, 0, $prefix_length), "\n");
+                    $parts = preg_split('/\r\n|\r|\n/', $source_bytes, $line_count + 1);
+                    $content = substr($content, 0, strlen($content) - strlen($submitted_body)) . end($parts);
+                }
+            }
+            if ($save_text) saveWikiText($real_id, $content, "Edited Log Entry");
             clearstatcache();
-            if (!page_exists($real_id) || rawWiki($real_id) !== cleanText($content)) {
+            if (!page_exists($real_id) || ($save_text && rawWiki($real_id) !== cleanText($content))) {
                 msg('Could not save the entry. Copy your changes and try again.<br><textarea readonly rows="10" style="width:100%">' . hsc($INPUT->post->str('log_content')) . '</textarea>', -1);
                 return;
             }
@@ -1045,6 +1152,24 @@ function elog_rename_temp_root_files($page_id, $log_num) {
 /**
  * Render the Log Form (New or Edit)
  */
+function elog_render_source_editor($id, $name, $label, $content, $scope) {
+    $ckgedit = elog_ckgedit_renderer();
+    echo '<div class="elog-editor" data-elog-editor data-editor-scope="' . hsc($scope) . '"';
+    if ($ckgedit) echo ' data-ckgedit-enabled="1" data-ckgedit-base="' . hsc(DOKU_BASE . 'lib/plugins/ckgedit/') . '"';
+    echo '>';
+    echo '<label for="' . hsc($id) . '">' . hsc($label) . '</label>';
+    echo '<div class="elog-editor-controls" hidden><div class="elog-editor-toolbar" role="toolbar" aria-label="Formatting">';
+    foreach (['bold' => 'Bold', 'italic' => 'Italic', 'heading' => 'Heading', 'link' => 'Link', 'list' => 'List', 'code' => 'Code'] as $action => $title) {
+        echo '<button type="button" data-editor-format="' . hsc($action) . '" aria-label="' . hsc($title) . '">' . hsc($title) . '</button>';
+    }
+    echo '</div><div class="elog-editor-views" aria-label="Editor view">';
+    echo '<button type="button" data-editor-write aria-pressed="true">Write</button>';
+    echo '<button type="button" id="elog_preview_button" data-editor-preview aria-pressed="false">Preview</button></div></div>';
+    // HTML discards one newline immediately after a textarea's opening tag.
+    echo '<textarea class="form-control" id="' . hsc($id) . '" name="' . hsc($name) . '" rows="12">' . "\n" . hsc($content) . '</textarea>';
+    echo '<div class="elog-editor-preview" data-editor-output hidden></div><p class="elog-editor-status" data-editor-status role="status" aria-live="polite"></p></div>';
+}
+
 function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
     global $ID;
     
@@ -1180,16 +1305,17 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
     // CSS for Drop Zone
     echo '<style>
         .upload-drop-zone {
+            width: 100%;
             border: 2px dashed #ccc;
             border-radius: 5px;
             padding: 30px;
             text-align: center;
-            color: #aaa;
+            color: #555;
             cursor: pointer;
             transition: all 0.2s;
             background: #f9f9f9;
         }
-        .upload-drop-zone:hover, .upload-drop-zone.drag-over {
+        .upload-drop-zone:hover, .upload-drop-zone:focus-visible, .upload-drop-zone.drag-over {
             border-color: #0d6efd;
             background: #e9f2ff;
             color: #0d6efd;
@@ -1216,18 +1342,18 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
     $can_upload = elog_can_upload($ns);
     // Images Drop Zone
     echo '<div class="mb-3"' . ($can_upload ? '' : ' hidden') . '>';
-    echo '<label class="form-label fw-bold">Add Images' . ($mode=='edit'?' (Append)':'') . '</label>';
+    echo '<label for="log_images" class="form-label fw-bold">Add Images' . ($mode=='edit'?' (Append)':'') . '</label>';
     
     // The actual input (hidden)
     echo '<input type="file" class="d-none" name="log_images[]" id="log_images" multiple accept="image/*,.root">';
     
     // The Visual Drop Zone
-    echo '<div id="drop_zone" class="upload-drop-zone">';
-    echo '<i class="bi bi-cloud-upload" style="font-size: 2rem;"></i><br>'; // Bootstrap Icon if available, or text
-    echo '<span class="fw-bold">Drag & Drop images here</span><br>';
-    echo '<small>or click to browse</small>';
-    echo '</div>';
-    
+    echo '<button type="button" id="drop_zone" class="upload-drop-zone" aria-describedby="image_drop_hint">';
+    echo '<i class="bi bi-cloud-upload" style="font-size: 2rem;" aria-hidden="true"></i><br>';
+    echo '<span class="fw-bold">Choose images</span><br>';
+    echo '</button>';
+    echo '<small id="image_drop_hint" class="text-muted">You can also drag and drop images onto the button.</small>';
+
     // Preview List
     echo '<div id="file_preview_list" class="mt-2"></div>';
     echo '</div>';
@@ -1264,13 +1390,7 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
     echo '<input type="hidden" name="root_temp_files" id="root_temp_files_hidden" value="">';
     echo '</div>';
 
-    echo '<div class="mb-3" id="elog_editor">';
-    echo '<label for="wiki__text" class="form-label fw-bold">Content</label>';
-    echo '<div id="tool__bar" class="tool__bar"></div>';
-    echo '<textarea class="form-control" id="wiki__text" name="log_content" rows="10" placeholder="Write your log here...">' . hsc($content) . '</textarea>';
-    echo '<button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="elog_preview_button">Preview</button>';
-    echo '<div id="elog_preview" class="mt-2" aria-live="polite"></div>';
-    echo '</div>';
+    elog_render_source_editor('wiki__text', 'log_content', 'Content', $content, 'entry');
 
     echo '<div class="d-flex justify-content-between">';
     echo '<a href="' . wl($ID) . '" class="btn btn-secondary" onclick="window.onbeforeunload = null;">Cancel</a>';
@@ -1288,6 +1408,7 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
         'jsrootUrl' => elog_jsroot_url(),
     ], JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) . '</script>';
 
+    elog_render_jsroot_reader();
     echo <<<'EOT'
 <script>
         var formConfig = JSON.parse(document.getElementById("elog_form_data").textContent);
@@ -1299,26 +1420,6 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
         window.onbeforeunload = function() {
             if (isDirty) return "Unsaved changes. Leave?";
         };
-
-        var bodyInput = document.getElementById("wiki__text");
-        var previewButton = document.getElementById("elog_preview_button");
-        previewButton.addEventListener("click", async function() {
-            var preview = document.getElementById("elog_preview");
-            var params = new URLSearchParams({
-                do: "elog_preview", sectok: document.querySelector("#log_form [name=sectok]").value,
-                log_content: bodyInput.value
-            });
-            previewButton.disabled = true;
-            try {
-                var response = await fetch(document.getElementById("log_form").action, {method: "POST", body: params});
-                if (!response.ok) throw new Error("HTTP " + response.status);
-                preview.innerHTML = await response.text();
-            } catch (error) {
-                preview.textContent = "Could not preview this entry: " + error.message;
-            } finally {
-                previewButton.disabled = false;
-            }
-        });
 
         var pendingRootUploads = 0;
         document.getElementById("log_form").addEventListener("submit", function(event) {
@@ -1428,6 +1529,7 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
         if (!dt) {
             fileInput.classList.remove("d-none");
             dropZone.hidden = true;
+            document.getElementById("image_drop_hint").hidden = true;
         }
         
         // Handle Click
@@ -1672,7 +1774,7 @@ function elog_render_log_form($ns, $categories, $tags, $mode='new', $data=[]) {
                             childContainer.style.display = 'block';
                             childContainer.innerHTML = '<div class="text-center py-1"><div class="spinner-border spinner-border-sm text-secondary" style="width:1rem;height:1rem;"></div></div>';
                             // Read the directory object to get its fKeys
-                            file.readObject(fullPath).then(function(dirObj) {
+                            elogReadRootObject(file, fullPath).then(function(dirObj) {
                                 childContainer.innerHTML = '';
                                 var subKeys = dirObj.fKeys || [];
                                 renderKeys(file, subKeys, fullPath, rootFilename, childContainer, depth + 1);
@@ -2004,14 +2106,48 @@ function elog_handle_delete_page() {
     }
 }
 
+/* The create and edit forms both serialize changes with administrator deletion. */
+function elog_save_book_start($id, $content, $expected_digest, $summary) {
+    global $conf;
+    $lock = @fopen($conf['lockdir'] . '/elog-edit-' . hash('sha256', $id) . '.lock', 'c');
+    if (!$lock || !flock($lock, LOCK_EX)) {
+        if ($lock) fclose($lock);
+        msg('Could not lock the logbook information. Copy your changes and try again.', -1);
+        return false;
+    }
+    try {
+        clearstatcache();
+        $current = page_exists($id) ? rawWiki($id) : '';
+        if (!hash_equals(hash('sha256', $current), $expected_digest)) {
+            msg('The logbook information changed since you opened it. Copy your changes and reload.', -1);
+            return false;
+        }
+        if (page_exists($id) && cleanText($current) === $content) return true;
+        $GLOBALS['elog_book_start_save'] = $id;
+        try {
+            saveWikiText($id, $content, $summary);
+        } finally {
+            unset($GLOBALS['elog_book_start_save']);
+        }
+        clearstatcache();
+        if (!page_exists($id) || rawWiki($id) !== $content) {
+            msg('Could not save logbook information. Copy your changes and try again.', -1);
+            return false;
+        }
+        return true;
+    } finally {
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
+}
+
 /**
  * Handle Logbook Administration (Add)
  */
 function elog_handle_logbook_admin() {
-    global $conf, $INFO, $ID;
+    global $conf, $INPUT;
     
-    // Only admins can do this
-    if (!$INFO['isadmin']) return;
+    if (!elog_can_manage_logbooks()) return;
     
     $do = $_REQUEST['do'] ?? '';
     
@@ -2019,7 +2155,7 @@ function elog_handle_logbook_admin() {
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') return;
         if (!checkSecurityToken()) return;
         
-        $name = trim($_POST['new_logbook_name'] ?? '');
+        $name = trim($INPUT->post->str('new_logbook_name'));
         if (strpbrk($name, ':;/') !== false) {
             msg('Logbook names cannot contain namespace separators.', -1);
             return;
@@ -2032,6 +2168,10 @@ function elog_handle_logbook_admin() {
         }
         if (in_array($name, ['wiki', 'playground', 'help', 'archive', 'data', 'conf', 'bin', 'inc'], true)) {
             msg("Logbook name '$name' is reserved.", -1);
+            return;
+        }
+        if (auth_quickaclcheck($name . ':' . $conf['start']) < AUTH_READ || auth_quickaclcheck($name . ':*') < AUTH_READ) {
+            msg('You need read access to the new logbook namespace.', -1);
             return;
         }
         
@@ -2047,13 +2187,13 @@ function elog_handle_logbook_admin() {
             return;
         }
         
-        saveWikiText($name . ':' . $conf['start'], "====== " . strtoupper($name) . " ======\n\nWelcome to the " . $name . " logbook.", 'Created new logbook');
-        clearstatcache();
-        if (!page_exists($name . ':' . $conf['start'])) {
-            msg("Could not create the start page for logbook '$name'.", -1);
+        $book_start = $name . ':' . $conf['start'];
+        $welcome = "====== " . strtoupper($name) . " ======\n\nWelcome to the " . $name . " logbook.";
+        if (!elog_save_book_start($book_start, $welcome, hash('sha256', ''), 'Created new logbook')) {
+            @rmdir($page_dir); // Only remove the directory if it is still empty.
             return;
         }
-        
+
         msg("Logbook '$name' created successfully.", 1);
         send_redirect(wl($conf['start']));
         
@@ -2074,7 +2214,7 @@ function elog_root_download_choices($ns, $names, $message) {
 }
 
 /** Render ROOT plots for an entry or gallery card. */
-function elog_render_entry_root_plots($id, $plots, $preview = false, $detail = false) {
+function elog_render_entry_root_plots($id, $plots, $preview = false, $detail = false, $print = false) {
     $rendered_files = [];
     static $plot_number = 0;
     static $loader_added = false;
@@ -2148,7 +2288,7 @@ function elog_render_entry_root_plots($id, $plots, $preview = false, $detail = f
         }
         $url = ml($ns . ':' . $matches[0], '', true, '&');
         $plot_id = 'elog_root_plot_' . $plot_number++;
-        echo '<div id="' . $plot_id . '" data-elog-root-url="' . hsc($url) . '" data-elog-root-path="' . hsc($path) . '" data-elog-jsroot-module="' . hsc(elog_jsroot_url()) . '"' . ($preview ? ' data-elog-root-lazy="1"' : ($detail ? '' : ' style="min-height:350px; width:100%;"')) . '>Loading plot...</div>';
+        echo '<div id="' . $plot_id . '" data-elog-root-url="' . hsc($url) . '" data-elog-root-path="' . hsc($path) . '" data-elog-jsroot-module="' . hsc(elog_jsroot_url()) . '"' . (!$print ? ' data-elog-root-lazy="1"' : '') . (!$preview && !$detail ? ' style="min-height:350px; width:100%;"' : '') . '>Loading plot...</div>';
         if ($detail) {
             $rendered_files[] = $matches[0];
             echo '<button type="button" class="elog-plot-enlarge" data-elog-plot-target="' . $plot_id . '">Enlarge</button></div>';
@@ -2160,19 +2300,25 @@ function elog_render_entry_root_plots($id, $plots, $preview = false, $detail = f
         if ($preview) echo '<a href="' . wl($id, elog_list_state()) . '"><small>' . hsc($path) . '</small></a>';
         if (!$loader_added) {
             $loader_added = true;
+            elog_render_jsroot_reader();
             echo <<<'HTML'
 <script type="module">
 const targets = document.querySelectorAll('[data-elog-root-url]');
 let rootModule;
+const files = new Map();
 function drawPlot(target) {
     rootModule ||= import(target.dataset.elogJsrootModule);
     rootModule.then(JSROOT => {
         const url = target.dataset.elogRootUrl;
-        fetch(url).then(response => {
-            if (!response.ok) throw new Error('HTTP ' + response.status);
-            return response.arrayBuffer();
-        }).then(buffer => JSROOT.openFile(buffer, url))
-          .then(file => file.readObject(target.dataset.elogRootPath))
+        if (!files.has(url)) {
+            const file = fetch(url).then(response => {
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                return response.arrayBuffer();
+            }).then(buffer => JSROOT.openFile(buffer, url));
+            files.set(url, file);
+            file.catch(() => files.delete(url));
+        }
+        files.get(url).then(file => elogReadRootObject(file, target.dataset.elogRootPath))
           .then(object => {
               target.textContent = '';
               return JSROOT.draw(target.id, object).then(() => {
@@ -2202,12 +2348,12 @@ HTML;
 }
 
 /** Render ROOT plots for a readable entry. */
-function elog_render_root_plots($id) {
+function elog_render_root_plots($id, $print = false) {
     if (!elog_entry_is_readable($id)) return;
     $data = elog_get_entry_data($id);
     if (empty($data['root_plots'])) return;
     echo '<div class="mt-4"><h5 class="border-bottom pb-2 mb-3">ROOT Plots</h5>';
-    elog_render_entry_root_plots($id, elog_parse_root_plots($data['root_plots']));
+    elog_render_entry_root_plots($id, elog_parse_root_plots($data['root_plots']), false, false, $print);
     echo '</div>';
 }
 

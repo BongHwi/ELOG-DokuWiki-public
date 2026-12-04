@@ -2,13 +2,9 @@
 
 Electronic logbook for shift records and experiment operations.
 
-===== Quick Start =====
+===== Using this logbook =====
 
-  * Select a logbook from the list below or the top menu.
-  * Click **New Log** in that logbook to create an entry.
-  * Use **Find** to search entries and **Photos** to browse attachments.
-
-===== Access =====
-
-  * New accounts start in the ''pending'' group.
-  * Contact an admin to get write access.
+  * Choose a logbook below or from the top navigation.
+  * Use **New Log** to write an entry and **Reply** for a follow-up or correction.
+  * Use **Find** and the entry filters to find records. Browse media with **Photos** and **ROOT plots**.
+  * Select **Help** for instructions on accounts, attachments, and printing.

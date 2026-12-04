@@ -129,3 +129,10 @@ label='Legacy object path that resembles two files retains the exact recorded te
 check has 'a.root:dir,b.root:h' "$work/old-paths"
 label='Old object path never auto-selects an unrelated second file'
 check sh -c '! grep -q "data-elog-root-url=" "$1" && grep -Fq "ambiguous separators" "$1"' _ "$work/old-paths"
+
+# Imported instruments may record a nonzero attachment index.
+printf 'RootPlots: json:[{"suffix":"10_1_instrument.root","path":"canvas_test"}]\nSubject: Imported ROOT\n====== Imported ROOT ======\n' > "$root/data/pages/oldplots/4.txt"
+cp "$fixture" "$root/data/media/oldplots/4_10_1_instrument.root"
+curl -fsS "$base?id=oldplots:4" > "$work/imported-index"
+label='Structured references bind to the exact entry and nonzero attachment index'
+check grep -Eq 'data-elog-root-url="[^"]*4_10_1_instrument\.root[^"]*" data-elog-root-path="canvas_test"' "$work/imported-index"

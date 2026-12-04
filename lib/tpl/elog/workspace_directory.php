@@ -95,39 +95,12 @@ function elog_workspace_handle_tags() {
     send_redirect(wl($conf['start'], '', true, '&'));
 }
 
-/** Split only at a top-level section heading, never inside a plugin wrapper. */
-function elog_workspace_split_home($html) {
-    $pattern = '~<!--.*?-->|<(script|style)\b[^>]*>.*?</\1\s*>|</?[a-z][a-z0-9:-]*(?:"[^"]*"|\'[^\']*\'|[^\'">])*>~is';
-    preg_match_all($pattern, $html, $tokens, PREG_OFFSET_CAPTURE);
-    $stack = [];
-    $sawTitle = false;
-    $void = ['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'];
-    foreach ($tokens[0] as $token) {
-        $tag = $token[0];
-        if (!preg_match('~^<(/?)([a-z][a-z0-9:-]*)\b~i', $tag, $match)) continue;
-        $name = strtolower($match[2]);
-        if (!$match[1] && !$stack && $name === 'h1') $sawTitle = true;
-        if (!$match[1] && !$stack && $sawTitle && preg_match('/^h[2-6]$/', $name)) {
-            return [substr($html, 0, $token[1]), substr($html, $token[1])];
-        }
-        if ($match[1]) {
-            if ($stack && end($stack) === $name) array_pop($stack);
-        } elseif (!in_array($name, $void, true) && !preg_match('~/\s*>$~', $tag) && $name !== 'script' && $name !== 'style') {
-            $stack[] = $name;
-        }
-    }
-    return [$html, ''];
-}
-
 function elog_workspace_render_home($delete_view_digest = '') {
     global $conf, $INFO, $ID;
-    // Keep DokuWiki's rendering and plugin output; place the directory before
-    // the first section after the page title and introduction.
-    ob_start();
+    // Keep the entire site-specific introduction and its plugin output.
+    echo '<section class="workspace-intro">';
     tpl_content(false);
-    $content = ob_get_clean();
-    $parts = elog_workspace_split_home($content);
-    echo '<section class="workspace-intro">' . $parts[0] . '</section>';
+    echo '</section>';
     $books = [];
     $options = array_fill_keys(array_keys(elog_workspace_facets()), []);
     foreach (elog_get_logbooks() as $book) {
@@ -154,35 +127,42 @@ function elog_workspace_render_home($delete_view_digest = '') {
         $selected[$key] = is_string($value) ? $value : '';
         natcasesort($options[$key]);
     }
+    $query = [];
+    foreach ($selected as $key => $value) if ($value !== '') $query['directory_' . $key] = $value;
     $matching = array_values(array_filter($books, function ($book) use ($selected) {
         foreach ($selected as $key => $value) if ($value !== '' && !in_array($value, $book['display'][$key], true)) return false;
         return true;
     }));
     $count = count($matching) . (count($matching) !== count($books) ? ' of ' . count($books) : '');
     echo '<section class="workspace-directory" aria-labelledby="directory-title"><div class="directory-heading"><h2 id="directory-title">Logbooks <span role="status">' . hsc($count) . '</span></h2>';
-    echo '<details class="directory-filters"><summary>Filters</summary><form method="get" action="' . hsc(DOKU_URL . 'doku.php') . '"><input type="hidden" name="id" value="' . hsc($conf['start']) . '"><div class="directory-filter-grid">';
-    foreach (elog_workspace_facets() as $key => $label) {
-        echo '<label>' . hsc($label) . '<select name="directory_' . hsc($key) . '"><option value="">All</option>';
-        foreach ($options[$key] as $value) echo '<option value="' . hsc($value) . '"' . ($selected[$key] === $value ? ' selected' : '') . '>' . hsc($value) . '</option>';
-        echo '</select></label>';
+    echo '<div class="directory-tools">';
+    if (elog_can_manage_logbooks()): ?>
+    <details class="directory-create" name="directory-tools"><summary>Create logbook</summary>
+        <form method="post" action="<?php echo wl($ID) ?>" class="workspace-new-book">
+            <input type="hidden" name="do" value="add_logbook">
+            <input type="hidden" name="sectok" value="<?php echo getSecurityToken() ?>">
+            <label>Logbook name <input type="text" name="new_logbook_name" required></label>
+            <button type="submit">Create logbook</button>
+        </form>
+    </details>
+    <?php endif;
+    if ($books || $query) {
+        echo '<details class="directory-filters" name="directory-tools"><summary>Filters</summary><form method="get" action="' . hsc(DOKU_URL . 'doku.php') . '"><input type="hidden" name="id" value="' . hsc($conf['start']) . '"><div class="directory-filter-grid">';
+        foreach (elog_workspace_facets() as $key => $label) {
+            echo '<label>' . hsc($label) . '<select name="directory_' . hsc($key) . '"><option value="">All</option>';
+            foreach ($options[$key] as $value) echo '<option value="' . hsc($value) . '"' . ($selected[$key] === $value ? ' selected' : '') . '>' . hsc($value) . '</option>';
+            echo '</select></label>';
+        }
+        echo '</div><button type="submit">Apply filters</button> <a href="' . hsc(wl($conf['start'])) . '">Clear</a></form></details>';
     }
-    echo '</div><button type="submit">Apply filters</button> <a href="' . hsc(wl($conf['start'])) . '">Clear</a></form></details>';
     ?>
     <?php if (!empty($INFO['isadmin'])): ?>
     <details class="workspace-menu workspace-home-menu"><summary aria-label="Home administration">⋯</summary><div class="workspace-menu-panel">
-    <form method="post" action="<?php echo wl($ID) ?>" class="workspace-new-book">
-        <input type="hidden" name="do" value="add_logbook">
-        <input type="hidden" name="sectok" value="<?php echo getSecurityToken() ?>">
-        <input type="text" name="new_logbook_name" aria-label="New logbook name" placeholder="Logbook name" required>
-        <button type="submit">New Logbook</button>
-    </form>
-    <?php elog_render_page_edit_actions($ID, $delete_view_digest, ' home'); ?>
+    <a href="<?php echo wl($ID, 'do=edit') ?>">Edit home</a>
     </div></details>
     <?php endif; ?>
     <?php
-    echo '</div>';
-    $query = [];
-    foreach ($selected as $key => $value) if ($value !== '') $query['directory_' . $key] = $value;
+    echo '</div></div>';
     if ($query) {
         echo '<div class="directory-active-filters" aria-label="Active filters">';
         foreach (elog_workspace_facets() as $key => $label) {
@@ -212,9 +192,13 @@ function elog_workspace_render_home($delete_view_digest = '') {
         echo '</tr>';
     }
     if ($matching) echo '</tbody></table>';
-    else echo '<p class="directory-empty">No matching logbooks.</p>';
+    elseif ($query) echo '<p class="directory-empty">No matching logbooks.</p>';
+    elseif (!elog_is_logged_in()) {
+        echo '<p class="directory-empty">No logbooks are visible. <a href="' . hsc(wl($conf['start'], 'do=login')) . '">Log in</a> to see logbooks you have access to.</p>';
+    } else {
+        echo '<p class="directory-empty">No logbooks are visible.</p>';
+    }
     echo '</section>';
-    if (!empty($parts[1])) echo '<details class="workspace-site-content"><summary>Using this logbook</summary>' . $parts[1] . '</details>';
 }
 
 function elog_workspace_render_help_index() {
@@ -222,13 +206,19 @@ function elog_workspace_render_help_index() {
     ob_start();
     tpl_content(false);
     $content = ob_get_clean();
-    preg_match_all('/<h[2-5]\b[^>]*\bid="([^"]+)"[^>]*>(.*?)<\/h[2-5]>/is', $content, $headings, PREG_SET_ORDER);
+    preg_match_all('/<h2\b[^>]*\bid="([^"]+)"[^>]*>(.*?)<\/h2>/is', $content, $headings, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+    echo '<div class="workspace-help-content">';
+    if (!$headings) {
+        echo $content . '</div>';
+        return;
+    }
+    $firstSection = $headings[0][0][1];
+    echo substr($content, 0, $firstSection);
     echo '<nav class="workspace-help-index" aria-label="Help topics"><h2>Help topics</h2><ul>';
     foreach ($headings as $heading) {
-        $title = trim(html_entity_decode(strip_tags($heading[2]), ENT_QUOTES, 'UTF-8'));
-        if ($title !== '') echo '<li><a href="#' . hsc(html_entity_decode($heading[1], ENT_QUOTES, 'UTF-8')) . '">' . hsc($title) . '<span aria-hidden="true">→</span></a></li>';
+        $title = trim(html_entity_decode(strip_tags($heading[2][0]), ENT_QUOTES, 'UTF-8'));
+        if ($title !== '') echo '<li><a href="#' . hsc(html_entity_decode($heading[1][0], ENT_QUOTES, 'UTF-8')) . '">' . hsc($title) . '<span aria-hidden="true">→</span></a></li>';
     }
-    echo '<li><a href="#workspace-administration">Administration <span aria-hidden="true">→</span></a></li></ul></nav>';
-    echo '<div class="workspace-help-content">' . $content . '</div>';
-    echo '<section class="workspace-help-admin" id="workspace-administration"><h2>Administration</h2><p>Administrators can create logbooks from Home and edit their directory tags using the menu beside each logbook. Configure accounts and access permissions through Configure. Use the existing archive and page management controls to manage older logbooks.</p></section>';
+    echo '</ul></nav>';
+    echo substr($content, $firstSection) . '</div>';
 }

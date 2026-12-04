@@ -1,0 +1,92 @@
+/* The DokuWiki profile and plugin-provided fields retain their native forms. */
+.elog-workspace .workspace-profile {
+    max-width: 620px;
+    margin: 0 auto;
+    color: var(--elog-body);
+}
+.elog-workspace .workspace-profile h1,
+.elog-workspace .workspace-profile h1#update_your_account_profile {
+    margin: 0 0 8px;
+    color: var(--elog-ink);
+    font-size: 28px;
+    line-height: 1.2;
+    text-align: left;
+}
+.elog-workspace .workspace-profile h1 + .level1,
+.elog-workspace .workspace-profile h1#update_your_account_profile + .level1 {
+    margin: 0 0 24px;
+    color: var(--elog-muted);
+    font-size: 14px;
+    text-align: left;
+}
+.elog-workspace .workspace-profile .centeralign {
+    max-width: none;
+    margin: 0;
+    text-align: left;
+}
+.elog-workspace .workspace-profile .doku_form fieldset {
+    margin: 0 0 24px;
+    padding: 24px;
+    border: 1px solid var(--elog-line);
+    border-radius: 4px;
+    background: var(--elog-paper);
+    box-shadow: none;
+}
+.elog-workspace .workspace-profile .doku_form fieldset legend {
+    max-width: 100%;
+    padding: 0 6px;
+    color: var(--elog-ink);
+    font-size: 16px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+.elog-workspace .workspace-profile .doku_form label.block {
+    margin-bottom: 16px;
+}
+.elog-workspace .workspace-profile .doku_form label span {
+    margin-bottom: 6px;
+    color: var(--elog-body);
+    font-size: 14px;
+    font-weight: 600;
+}
+.elog-workspace .workspace-profile .doku_form :is(input.edit, select, textarea) {
+    max-width: 100%;
+    min-height: 44px;
+    border: 1px solid #9aa9aa;
+    border-radius: 4px;
+    color: var(--elog-ink);
+    font: inherit;
+}
+.elog-workspace .workspace-profile .doku_form :is(input[disabled], input[readonly]) {
+    color: var(--elog-muted);
+    background: var(--elog-subtle);
+}
+.elog-workspace .workspace-profile .doku_form :is(button, input)[type="submit"],
+.elog-workspace .workspace-profile .doku_form :is(button, input)[type="reset"] {
+    min-height: 40px;
+    padding: 8px 16px;
+    border-radius: 4px;
+    font-size: 14px;
+    font-weight: 600;
+}
+.elog-workspace .workspace-profile #dw__profiletoken code {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-all;
+}
+.elog-workspace .workspace-profile #dw__profiletoken button[name="regen"] {
+    min-height: 40px;
+    padding: 8px 16px;
+    border: 1px solid var(--elog-line);
+    border-radius: 4px;
+    background: var(--elog-paper);
+    color: var(--elog-body);
+    font-size: 14px;
+    font-weight: 600;
+}
+.elog-workspace .workspace-profile #dw__profiletoken button[name="regen"]:hover {
+    background: var(--elog-subtle);
+}
+@media (max-width: 490px) {
+    .elog-workspace .workspace-profile .doku_form fieldset { padding: 18px 16px; }
+}

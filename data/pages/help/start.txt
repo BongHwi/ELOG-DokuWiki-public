@@ -1,81 +1,50 @@
 ====== Help ======
 
-This page explains the basics of using the E-Log: how to read and navigate entries, search for past logs, create new entries, manage attachments, and format content.
+Use this guide to navigate logbooks, write entries, manage attachments, and print records.
 
 ===== Quick Start =====
 
-  * Select a **Logbook** from the **Logbooks** row.
-  * Open an **Entry** to read.
-  * If you have write access, use **New Log** to create an entry.
-  * Use **Reply** for a follow-up or a correction.
-  * Use **Add Attachment** to add files to an entry that already exists.
-  * Use **Find** to search, and **Photos** to browse attachments.
-
-===== Accounts and Access =====
-
-  * **Reading.** Public logbooks can be read without an account. Some logbooks are visible only to their members.
-  * **Getting an account.** Click **Login**, then **Register**. After you register, an administrator must approve the account. Until then you can log in, but you cannot write.
-  * **Writing.** Members with Create permission on a logbook can post entries and replies. Members with Upload permission can also add files. If you can write a note but cannot see **Add Attachment**, ask the administrator about your logbook's Upload permission.
-  * **No editing after saving.** This is a logbook: an entry cannot be changed or deleted after it is saved. Only an administrator can do that. If something is wrong, write a **Reply** with the correction, or ask an administrator.
-
-===== Reading & Navigation =====
-
-  * **Home** takes you to the E-Log front page.
-  * Use the **Logbooks** row to switch between logbooks.
-  * Open entries by clicking their title in the logbook page.
-  * **Index** is available to admins and shows a page index for the current namespace.
-
-Tip: If you want to share a specific place in a page, you can link to a section header using a hash, for example:
-
-  * [[help:start#creating_a_new_entry|Jump to "Creating a New Entry"]]
+  * Choose a logbook from **All logbooks** or the top navigation, then select an entry title to read it.
+  * Use **New Log** to create an entry, **Reply** to add a follow-up or correction, and **Add Attachment** to add files to an existing entry.
+  * **Full** shows entry text. **Summary** and **Compact** show shorter lists. **Threaded** groups replies with their original entry and places the thread with the newest entry first.
+  * Open an entry to see its thread above the title. Select an entry number in the thread to navigate, or select the number above the title to copy the current entry's address.
+  * **Print / PDF** opens a print view where the browser can print or save a PDF.
 
 ===== Finding Entries (Find) =====
 
-From a logbook root page, click **Find** to search for entries.
+On **All logbooks**, select **Filters** to filter by group, experiment, site, or year. Select a tag or remove an active filter to change the results.
 
-What works well:
+In a logbook, use **Find** to search entry numbers or subjects. Combine it with the author, type, category, or tag filters. Use **Photos** or **ROOT plots** to browse media across the logbook.
 
-  * Search by a unique keyword (run number, detector name, subsystem, error code).
-  * Use short phrases rather than full sentences.
+===== Accounts and Access =====
 
-If you do not see **Find**, see [[#getting_access_and_troubleshooting|Getting Access and Troubleshooting]] below.
+  * Public logbooks can be read without an account. Other logbooks may be restricted to their members.
+  * To request an account, select **Login** and **Register**. An administrator must approve writing access.
+  * Writing and uploading require the appropriate logbook permissions. Contact an administrator if an action you need is unavailable.
+  * Saved entries can be changed or deleted only by an administrator. Use **Reply** to add a correction.
 
 ===== Creating a New Entry =====
 
-To create an entry:
+Open a logbook, select **New Log**, fill in the subject and content, and save. Review the entry before saving. To add a correction or follow-up, open the entry and select **Reply**.
 
-  * Go to the logbook root page
-  * Click **New Log**
-  * Fill in your content and save
-
-Read the entry once more before you save it. You cannot edit it later. To correct a mistake, open the entry and click **Reply**.
-
-If the form was open for a long time, your login can expire. Copy your text before you save, so that you can paste it again after you log in.
-
-Suggested entry template:
-
-  * **Title:** short and specific
-  * **Summary:** 1-3 sentences (what happened, impact)
-  * **Details:** data, steps taken, screenshots, links
-  * **Next actions:** who/what/when
+If the form has been open for a long time, your login can expire. Copy your text before saving so that you can paste it again after logging in.
 
 ===== Photos & Attachments =====
 
-  * **While writing:** drag images into the upload area of the form, or click it to select files.
-  * **Later:** open the entry and click **Add Attachment**. This adds files only. The text of the entry does not change.
-  * **File types:** images and ROOT files (''.root''). Other file types are refused.
-  * To correct a measurement, add the corrected file and explain the change in a reply. Members can still download the original. Only administrators can change or remove an existing attachment.
-  * **ROOT plots.** Upload a ROOT file in the entry form and select an object before saving. The saved selection identifies that particular file even if another attachment has the same name. An old entry with several matching files offers the originals for download.
+  * Add images or ROOT files while writing an entry. On an existing entry, select **Add Attachment** to add files without changing its text.
+  * Upload a ROOT file and select an object before saving. An entry may offer original files for download if older files have matching names.
+  * Use **Photos** and **ROOT plots** to browse saved media. Open an entry to view or download its attachments.
+  * To correct a measurement, add the corrected file and explain the change in a reply. Only administrators can change or remove an existing attachment.
 
-Use **Photos** to browse media files attached to entries.
+===== Printing and PDF =====
 
-You can also embed an uploaded image inside an entry. Common examples:
+Select **Print / PDF** on an entry or a logbook list. A print view opens in a new window. Select **Print** there and use the browser's print dialog to print or save a PDF. The list print view includes the active search and filters.
 
-  * Embed an internal image: {{namespace:image.png}}
-  * Resize to a width: {{namespace:image.png?600}}
-  * Add a caption (tooltip): {{namespace:image.png|Scope screenshot}}
+===== Logbook Administration =====
 
-If a file type is not embeddable, it will be shown as a link instead.
+Site administrators and members of the ''logbook_manager'' group can create a logbook from **All logbooks**. On a logbook they can read, open the **⋯** menu and select **Create book information** or **Edit book information** to manage its introduction. Contact an administrator to request logbook manager access.
+
+Administrators can edit directory tags using the menu beside a logbook. **Configure** in the account menu opens account and access settings. Administrators can also use **Index** and the existing page management controls.
 
 ===== Formatting Quick Reference =====
 
@@ -89,19 +58,25 @@ Full reference: [[wiki:syntax|Formatting Syntax (DokuWiki)]]
 
 ==== Text ====
 
-  **bold**, //italic//, __underline__, ''monospace''
+<code>
+**bold**, //italic//, __underline__, ''monospace''
+</code>
 
 ==== Lists ====
 
+<code>
   * Bullet item
     * Nested bullet
   - Numbered item
     - Nested number
+</code>
 
 ==== Links ====
 
-  * Internal: [[some:page|Link text]]
-  * External: [[https://example.org|Example]]
+<code>
+[[some:page|Link text]]
+[[https://example.org|Example]]
+</code>
 
 ==== Code Blocks ====
 

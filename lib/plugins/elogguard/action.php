@@ -4,6 +4,8 @@ use dokuwiki\Extension\ActionPlugin;
 use dokuwiki\Extension\Event;
 use dokuwiki\Extension\EventHandler;
 
+require_once __DIR__ . '/permissions.php';
+
 /**
  * ELOG guard
  *
@@ -15,7 +17,8 @@ use dokuwiki\Extension\EventHandler;
  *  - saving: creating a page is allowed for a logged-in user with AUTH_CREATE;
  *    editing, deleting or reverting an existing page is refused. This covers the
  *    web editor, the ELOG template forms and the remote API, because all of them
- *    save through saveWikiText().
+ *    save through saveWikiText(). A separate form permits logbook managers to
+ *    create and update a readable logbook's start page.
  *  - the editor actions (edit, save, preview, drafts, revert) are turned into "show".
  *  - section edit buttons are not rendered.
  *
@@ -42,8 +45,7 @@ class action_plugin_elogguard extends ActionPlugin
     }
 
     /**
-     * Refuse every page save that is not an administrator's, except the creation
-     * of a new page by a logged-in user who holds create rights on it.
+     * Permit the book-information form and new pages from authenticated writers.
      */
     public function guardSave(Event $event)
     {
@@ -53,8 +55,17 @@ class action_plugin_elogguard extends ActionPlugin
         if (auth_isadmin()) return;
 
         $id = (string)($event->data['id'] ?? '');
+        if (($GLOBALS['elog_book_start_save'] ?? null) === $id && elog_can_manage_book_start($id)) return;
         $isCreate = (($event->data['changeType'] ?? null) === DOKU_CHANGE_TYPE_CREATE);
         $loggedIn = !blank($INPUT->server->str('REMOTE_USER'));
+
+        // A logbook's optional start page is managed through its dedicated form.
+        if ($isCreate && elog_is_book_start_id($id)) {
+            $event->preventDefault();
+            $event->stopPropagation();
+            msg('Only a logbook manager can create book information.', -1);
+            return;
+        }
 
         if ($isCreate && $loggedIn && $id !== '' && auth_quickaclcheck($id) >= AUTH_CREATE) return;
 
@@ -81,7 +92,8 @@ class action_plugin_elogguard extends ActionPlugin
         // ELOG's template handles these actions after DokuWiki's action router.
         if (($conf['template'] ?? '') === 'elog' && in_array($act, [
             'newlog', 'reply', 'elog_preview', 'newlog_save', 'edit_save', 'attach', 'attach_save',
-            'photos', 'rootplots', 'upload_root_temp', 'add_logbook', 'delete_page'
+            'photos', 'rootplots', 'upload_root_temp', 'add_logbook', 'delete_page',
+            'elog_book_info_edit', 'elog_book_info_save'
         ], true)) {
             $event->data = 'show';
             return;
@@ -171,7 +183,7 @@ class action_plugin_elogguard extends ActionPlugin
      */
     public function hideSectionEdit(Event $event)
     {
-        if (auth_isadmin()) return;
+        if (empty($GLOBALS['elog_rendering_book_info']) && auth_isadmin()) return;
 
         $event->preventDefault();
         $event->result = '';

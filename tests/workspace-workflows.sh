@@ -37,6 +37,10 @@ version=$(grep -o 'name="book" value="workspacecheck"><input type="hidden" name=
 label='Home uses the archive table'; check has '<table class="directory-list" aria-label="Logbooks">' "$work/home"
 label='Home provides first and last entry columns'; check has 'First entry' "$work/home"
 label='Home administration is grouped'; check has 'class="workspace-menu workspace-home-menu"' "$work/home"
+label='Home menu offers editing'; check has '>Edit home</a>' "$work/home"
+label='Home menu does not offer deletion'; check lacks '>Delete home</button>' "$work/home"
+label='Administrator can create a logbook from the directory'; check has '<summary>Create logbook</summary>' "$work/home"
+label='Home instructions appear above the directory'; check sh -c 'test "$(grep -n "Using this logbook" "$1" | head -1 | cut -d: -f1)" -lt "$(grep -n "directory-title" "$1" | head -1 | cut -d: -f1)"' _ "$work/home"
 label='Administrator can edit the test book facets'; check test -n "$token"
 label='Facet editor supplies a version'; check test -n "$version"
 curl -fsS -b "$work/admin" --data-urlencode id=start --data-urlencode do=elog_tags --data-urlencode "sectok=$token" --data-urlencode "book=$book" --data-urlencode "tag_version=$version" --data-urlencode 'tags[group]=Detector' --data-urlencode 'tags[experiment]=Run A' --data-urlencode 'tags[site]=Lab' --data-urlencode 'tags[year]=2024' "$base" > /dev/null
@@ -49,6 +53,14 @@ version=$(grep -o 'name="book" value="workspacecheck"><input type="hidden" name=
 label='Saved facets have a current version'; check test -n "$version"
 
 curl -fsS -c "$work/member" --data-urlencode do=login --data-urlencode id=start --data-urlencode u=e2e_member --data-urlencode "p=$E2E_PW" "$base" > /dev/null
+curl -fsS -b "$work/member" "$base?id=start" > "$work/member-home"
+label='Member cannot see the create logbook action'; check lacks '<summary>Create logbook</summary>' "$work/member-home"
+curl -fsS "$base?id=help:start" > "$work/help"
+label='Help describes the current print action'; check has 'Print / PDF' "$work/help"
+label='Help describes thread ordering'; check has 'newest entry first' "$work/help"
+label='Help title appears before the topic index'; check sh -c 'test "$(grep -n "id=\"help\"" "$1" | head -1 | cut -d: -f1)" -lt "$(grep -n "workspace-help-index" "$1" | head -1 | cut -d: -f1)"' _ "$work/help"
+label='Help topic links to its section'; check sh -c 'grep -Fq "href=\"#quick_start\"" "$1" && grep -Fq "id=\"quick_start\"" "$1"' _ "$work/help"
+label='Formatting examples leave the troubleshooting section navigable'; check has 'href="#getting_access_and_troubleshooting"' "$work/help"
 curl -fsS -b "$work/member" "$base?id=workflow:start&do=newlog" > "$work/form"
 member_token=$(grep -o 'name="sectok" value="[^"]*"' "$work/form" | head -1 | cut -d'"' -f4)
 label='Member has a valid form token'; check test -n "$member_token"
