@@ -441,9 +441,3 @@ body.elog-workspace .page-content :is(h1, h2, h3) {
     color: var(--elog-muted);
     font-size: 13px;
 }
-.workspace-book-information { margin-bottom: 20px; }
-.workspace-book-information summary {
-    cursor: pointer;
-    color: var(--elog-secondary);
-    font-size: 14px;
-}

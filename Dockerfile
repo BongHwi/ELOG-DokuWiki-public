@@ -51,6 +51,7 @@ RUN { \
     echo "\$conf['template'] = 'elog';"; \
     echo "\$conf['useacl'] = 1;"; \
     echo "\$conf['superuser'] = '@admin';"; \
+    echo "\$conf['autopasswd'] = 0;"; \
     echo "\$conf['defaultgroup'] = 'pending';"; \
     echo "\$conf['userewrite'] = '1';"; \
     echo "\$conf['useslash'] = 1;"; \

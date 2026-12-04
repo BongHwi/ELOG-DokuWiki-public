@@ -9,7 +9,8 @@ workflows_only=false
 if [[ ${1:-} == --workflows ]]; then workflows_only=true; shift; fi
 REPORT=${1:-tests/e2e-report.txt}
 NAME=elog-e2e-$$; IMAGE=elog-dokuwiki-e2e
-trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
+REG_NAME="$NAME-registration"
+trap 'docker rm -f "$NAME" "$REG_NAME" >/dev/null 2>&1 || true' EXIT
 
 image_id=$(docker build -q -t "$IMAGE" .)
 if $workflows_only && [[ -n ${ELOG_BROWSER:-} ]]; then
@@ -44,6 +45,9 @@ fi
 for workflow in logbook edit media root archive workspace; do
     docker exec -e E2E_PW="$PW" "$NAME" bash "/tmp/elog-tests/$workflow-workflows.sh" | tee -a "$REPORT" || rc=1
 done
+docker run -d --name "$REG_NAME" --network none "$image_id" >/dev/null
+docker cp tests/registration-workflows.sh "$REG_NAME":/tmp/registration-workflows.sh
+docker exec -e E2E_PW="$PW" "$REG_NAME" bash /tmp/registration-workflows.sh | tee -a "$REPORT" || rc=1
 docker exec -e ELOG_URL=http://127.0.0.1 -e ELOG_USER=e2e_member -e ELOG_PASS="$PW" "$NAME" \
     bash /tmp/elog-tests/xmlrpc-workflows.sh /tmp/elog-cli /var/www/html /tmp/xmlrpc-report.txt || rc=1
 docker exec "$NAME" cat /tmp/xmlrpc-report.txt >> "$REPORT"
@@ -60,5 +64,8 @@ fi
 errors=$(docker logs "$NAME" 2>&1 | grep -cE 'PHP (Fatal|Parse|Warning)' || true)
 echo "PHP errors in the container log: $errors" | tee -a "$REPORT"
 if [[ $errors != 0 ]]; then rc=1; fi
+registration_errors=$(docker logs "$REG_NAME" 2>&1 | grep -cE 'PHP (Fatal|Parse|Warning)' || true)
+echo "PHP errors in the registration container log: $registration_errors" | tee -a "$REPORT"
+if [[ $registration_errors != 0 ]]; then rc=1; fi
 echo "report: $REPORT"
 exit "$rc"

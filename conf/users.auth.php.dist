@@ -15,5 +15,7 @@
 #   admin     - Full administrative access (superuser)
 #   user      - Basic authenticated user
 #   member    - Standard logbook member
+#   logbook_manager - Can create logbooks and edit the information page of a
+#                     readable logbook. Assign this group in Configure > User Manager.
 #   pending   - Newly registered users awaiting approval
 #   automation - XML-RPC automation accounts

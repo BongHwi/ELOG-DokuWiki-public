@@ -78,6 +78,11 @@ async function until(expression, timeout = 30000) {
     } while (Date.now() < deadline);
     throw new Error('Timed out waiting for ' + expression);
 }
+async function viewFirstPlot() {
+    await until('!!document.querySelector("[data-elog-root-url]")');
+    await evaluate('document.querySelector("[data-elog-root-url]").scrollIntoView({block:"center"}); true');
+    await until('!!document.querySelector("[data-elog-root-url] svg")', 90000);
+}
 function check(label, condition) {
     if (!condition) throw new Error(label);
     passes++;
@@ -94,7 +99,7 @@ try {
     await call('Page.enable'); await call('Runtime.enable'); await call('Network.enable');
     await call('Fetch.enable', {patterns: [{urlPattern: 'http://*'}, {urlPattern: 'https://*'}]});
     await navigate(base + '?id=demo:start&do=rootplots');
-    await until('!!document.querySelector("[data-elog-root-url] svg")', 90000);
+    await viewFirstPlot();
     check('Offline gallery draws the demo ROOT canvas as SVG', true);
 
     await navigate(base + '?id=start&do=login');
@@ -103,6 +108,13 @@ try {
     await until('document.body.innerText.includes("E2E Member")');
     await navigate(base + '?id=demo:start&do=newlog');
     await until('document.readyState === "complete" && !!document.querySelector("#root_file_input")');
+    check('Source editor exposes its toolbar', await evaluate(`!document.querySelector('.elog-editor-controls').hidden`));
+    check('Formatting preserves selection and changes only the selected source', await evaluate(`(() => { const input=document.querySelector('#wiki__text'); input.value='before words after'; input.setSelectionRange(7,12); document.querySelector('[data-editor-format=bold]').click(); return input.value==='before **words** after' && input.selectionStart===9 && input.selectionEnd===14; })()`));
+    await evaluate(`document.querySelector('[data-editor-preview]').click(); true`);
+    await until(`document.querySelector('[data-editor-output] strong')?.textContent === 'words'`);
+    check('Preview uses the server renderer', true);
+    check('Preview retains the original source', await evaluate(`document.querySelector('#wiki__text').value === 'before **words** after'`));
+    check('Write returns focus to source', await evaluate(`(() => { document.querySelector('[data-editor-write]').click(); return document.activeElement === document.querySelector('#wiki__text') && !document.querySelector('#wiki__text').hidden; })()`));
     const {result: fileInput} = await call('Runtime.evaluate', {expression: 'document.querySelector("#root_file_input")'});
     await call('DOM.setFileInputFiles', {objectId: fileInput.objectId, files: [fixture]});
     await until(`Array.from(document.querySelectorAll('#root_tree_view div')).some(el => /canvas_test.*TCanvas/.test(el.textContent))`, 90000);
@@ -110,11 +122,12 @@ try {
     check('Composer selects the canvas_test object', await evaluate(`(() => {const el=Array.from(document.querySelectorAll('#root_tree_view div')).find(e => /canvas_test.*TCanvas/.test(e.textContent)); if(!el)return false; el.click(); return document.querySelector('#root_plots_hidden').value.includes('canvas_test');})()`));
     await evaluate(`document.querySelector('#log_subject').value='Offline ROOT browser workflow';document.querySelector('#wiki__text').value='Offline canvas fixture';document.querySelector('#log_form').requestSubmit();true`);
     await until(`!document.querySelector('#log_form') && document.body.innerText.includes('Offline canvas fixture')`, 30000);
-    await until('!!document.querySelector("[data-elog-root-url] svg")', 90000);
+    await viewFirstPlot();
     check('Saved entry draws the selected canvas offline', true);
     const priorLoad = await evaluate('performance.timeOrigin');
     await call('Page.reload');
-    await until(`performance.timeOrigin !== ${priorLoad} && document.readyState === "complete" && !!document.querySelector("[data-elog-root-url] svg")`, 90000);
+    await until(`performance.timeOrigin !== ${priorLoad} && document.readyState === "complete"`);
+    await viewFirstPlot();
     check('Reload retains and draws the selected canvas', true);
     check('No external HTTP response succeeded', externalResponses.length === 0);
     check('No uncaught browser JavaScript errors', errors.length === 0);

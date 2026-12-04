@@ -1,0 +1,13 @@
+.elog-editor { margin: 0 0 20px; }
+.elog-editor > label { display: block; margin-bottom: 6px; font-weight: 700; }
+.elog-editor-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px; border: 1px solid var(--line, #cbd5d5); border-bottom: 0; background: var(--subtle, #f3f6f5); }
+.elog-editor-controls[hidden] { display: none; }
+.elog-editor-toolbar, .elog-editor-views { display: flex; flex-wrap: wrap; gap: 4px; }
+.elog-editor-toolbar[hidden], .elog-editor .cke[hidden], .elog-editor-views button[hidden] { display: none !important; }
+.elog-editor-controls button { min-height: 34px; padding: 5px 9px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: 13px; }
+.elog-editor-controls button:hover, .elog-editor-controls button:focus-visible { border-color: var(--link, #14766f); }
+.elog-editor-views button[aria-pressed="true"] { background: var(--selected, #164f4b); color: #fff; }
+.elog-editor textarea, .elog-editor-preview { display: block; width: 100%; min-height: 240px; padding: 12px; border: 1px solid var(--line, #cbd5d5); border-radius: 0 0 4px 4px; background: var(--paper, #fff); color: var(--ink, #202c2b); }
+.elog-editor textarea { resize: vertical; font-family: ui-monospace, monospace; line-height: 1.55; }
+.elog-editor textarea[hidden], .elog-editor-preview[hidden] { display: none; }
+.elog-editor-status { min-height: 1.4em; margin: 4px 0 0; font-size: 13px; }

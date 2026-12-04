@@ -11,6 +11,8 @@ body.elog-workspace { --paper: var(--elog-paper); font-size: 16px; line-height: 
 .elog-workspace .entry-actions > a { color: var(--body); text-decoration: none; }
 .elog-workspace .entry-actions > a.entry-primary { color: white; }
 .workspace-entry .entry-title { position: relative; }
+.workspace-entry a.entry-ref { text-decoration: underline; text-underline-offset: 3px; }
+.entry-copy-status { margin-inline-start: 4px; color: var(--muted); font-size: 13px; }
 .workspace-entry .entry-actions .entry-more { position: absolute; inset: -2px 0 auto auto; }
 .entry-more > summary { padding: 6px 8px; font-size: 18px; }
 .entry-actions .workspace-menu-panel :is(a,button) {
@@ -40,7 +42,7 @@ body.elog-workspace { --paper: var(--elog-paper); font-size: 16px; line-height: 
   background: var(--rail); text-align: left; color: var(--link); font: inherit; font-size: 13px;
 }
 .elog-plot-enlarge:hover { text-decoration: underline; }
-.entry-material .thread-context-card { margin-top: 16px; box-shadow: none !important; }
+.page-content-entry .thread-context-card { border-color: var(--line); box-shadow: none !important; }
 
 @container logbook (max-width: 650px) {
   .elog-workspace .workspace-entry .entry-title h1 { font-size: 26px; }

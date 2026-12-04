@@ -1,0 +1,447 @@
+/* ==========================================================================
+   CNS E-Log Multi-Theme System
+   Themes: precision (default), control-room, workbench, chronicle
+   ========================================================================== */
+
+/* ---------- 1. Precision Lab (Default — Swiss Scientific Clean Light) ---------- */
+:root,
+:root[data-theme="precision"] {
+    --elog-brand: #0f1c2e;
+    --elog-ink: #0f1c2e;
+    --elog-body: #253347;
+    --elog-secondary: #47586e;
+    --elog-muted: #64748b;
+    --elog-link: #1d5bbf;
+    --elog-link-hover: #16489c;
+    --elog-selected: #1d5bbf;
+    --elog-selected-ink: #ffffff;
+    --elog-line: #dfe5ee;
+    --elog-canvas: #f6f8fb;
+    --elog-rail: #f8fafc;
+    --elog-subtle: #eef2f7;
+    --elog-paper: #ffffff;
+    --elog-mast-bg: #ffffff;
+    --elog-mast-text: #0f1c2e;
+    --elog-mast-subtext: #47586e;
+    --elog-mast-active: #1d5bbf;
+    --elog-radius: 8px;
+    --elog-shadow: 0 1px 2px rgba(15, 28, 46, 0.05), 0 1px 1px rgba(15, 28, 46, 0.03);
+    --elog-font-display: 'IBM Plex Sans', system-ui, sans-serif;
+
+    /* Legacy workspace-theme.css token aliases */
+    --brand: var(--elog-brand);
+    --selected: var(--elog-selected);
+    --link: var(--elog-link);
+    --link-hover: var(--elog-link-hover);
+    --ink: var(--elog-ink);
+    --body: var(--elog-body);
+    --secondary: var(--elog-secondary);
+    --muted: var(--elog-muted);
+    --canvas: var(--elog-canvas);
+    --line: var(--elog-line);
+    --rail: var(--elog-rail);
+    --subtle: var(--elog-subtle);
+    --paper: var(--elog-paper);
+    --mast-bg: var(--elog-mast-bg);
+    --mast-text: var(--elog-mast-text);
+    --mast-subtext: var(--elog-mast-subtext);
+    --mast-active: var(--elog-mast-active);
+    background: var(--elog-canvas);
+}
+
+/* ---------- 2. Control Room (24/7 Dark Shift Ops) ---------- */
+:root[data-theme="control-room"] {
+    color-scheme: dark;
+    --elog-brand: #eef4fb;
+    --elog-ink: #eef4fb;
+    --elog-body: #c9d5e3;
+    --elog-secondary: #98a9bd;
+    --elog-muted: #76889e;
+    --elog-link: #5eead4;
+    --elog-link-hover: #99f6e4;
+    --elog-selected: #2dd4bf;
+    --elog-selected-ink: #06211e;
+    --elog-line: #253140;
+    --elog-canvas: #0c1117;
+    --elog-rail: #10161e;
+    --elog-subtle: #18212c;
+    --elog-paper: #141b24;
+    --elog-mast-bg: #0f151d;
+    --elog-mast-text: #f0f6fc;
+    --elog-mast-subtext: #8b9db2;
+    --elog-mast-active: #2dd4bf;
+    --elog-radius: 8px;
+    --elog-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+}
+
+/* ---------- 3. Split Workbench (Sidebar App Shell) ---------- */
+:root[data-theme="workbench"] {
+    --elog-brand: #13222b;
+    --elog-ink: #13222b;
+    --elog-body: #2a3c47;
+    --elog-secondary: #4a5e6b;
+    --elog-muted: #657987;
+    --elog-link: #0f6659;
+    --elog-link-hover: #0a4e44;
+    --elog-selected: #0f6659;
+    --elog-selected-ink: #ffffff;
+    --elog-line: #dde3ea;
+    --elog-canvas: #f3f5f8;
+    --elog-rail: #f7f9fb;
+    --elog-subtle: #e9eef3;
+    --elog-paper: #ffffff;
+    --elog-mast-bg: #f7f9fb;
+    --elog-mast-text: #13222b;
+    --elog-mast-subtext: #4a5e6b;
+    --elog-mast-active: #0f6659;
+    --elog-radius: 8px;
+    --elog-shadow: 0 1px 2px rgba(19, 34, 43, 0.05);
+}
+
+/* ---------- 4. Chronicle (Warm Editorial Lab Notebook) ---------- */
+:root[data-theme="chronicle"] {
+    --elog-brand: #1c1917;
+    --elog-ink: #1c1917;
+    --elog-body: #332e29;
+    --elog-secondary: #575047;
+    --elog-muted: #787066;
+    --elog-link: #9a3412;
+    --elog-link-hover: #7c2d12;
+    --elog-selected: #9a3412;
+    --elog-selected-ink: #ffffff;
+    --elog-line: #dfd6c7;
+    --elog-canvas: #f8f5ef;
+    --elog-rail: #f4efe6;
+    --elog-subtle: #ede6da;
+    --elog-paper: #fffdf9;
+    --elog-mast-bg: #f8f5ef;
+    --elog-mast-text: #1c1917;
+    --elog-mast-subtext: #575047;
+    --elog-mast-active: #9a3412;
+    --elog-radius: 6px;
+    --elog-shadow: 0 1px 2px rgba(28, 25, 23, 0.04);
+    --elog-font-display: 'Iowan Old Style', 'Palatino Linotype', Georgia, 'Noto Serif KR', serif;
+}
+
+/* ==========================================================================
+   SHARED MODERN POLISH ACROSS ALL 4 THEMES
+   ========================================================================== */
+body.elog-workspace {
+    background: var(--elog-canvas);
+    color: var(--elog-ink);
+}
+.elog-workspace .workspace-mast.mast {
+    background: var(--elog-mast-bg);
+    color: var(--elog-mast-text);
+    box-shadow: inset 0 -1px var(--elog-line);
+}
+.elog-workspace .workspace-books {
+    border-left-color: var(--elog-line);
+}
+.elog-workspace .workspace-books a[aria-current],
+.elog-workspace .mast-links a[aria-current="page"] {
+    color: var(--elog-mast-text);
+    font-weight: 600;
+}
+.elog-workspace .workspace-actions {
+    background: var(--elog-paper);
+    border-bottom: 1px solid var(--elog-line);
+}
+.elog-workspace .workspace-action-row .workspace-primary,
+.elog-workspace .action-links .action-primary,
+.elog-workspace .elog-list-controls button,
+.elog-workspace .elog-list-modes a[aria-current],
+.elog-workspace .elog-pagination a[aria-current],
+.elog-workspace .directory-filters button,
+.elog-workspace .directory-editor button,
+.elog-workspace .directory-create > summary,
+.elog-workspace .directory-create button,
+.elog-workspace .workspace-book-info-form button {
+    background: var(--elog-selected);
+    border-color: var(--elog-selected);
+    color: var(--elog-selected-ink);
+    border-radius: 6px;
+}
+.elog-workspace .workspace-action-row .workspace-primary:hover,
+.elog-workspace .action-links .action-primary:hover {
+    background: var(--elog-link-hover);
+    border-color: var(--elog-link-hover);
+    color: var(--elog-selected-ink);
+    text-decoration: none;
+}
+
+.elog-workspace .elog-records,
+.elog-workspace .elog-list-controls,
+.elog-workspace .elog-entry-details,
+.elog-workspace .directory-list,
+.elog-workspace .workspace-entry,
+.elog-workspace .sheet {
+    border-radius: var(--elog-radius);
+    box-shadow: var(--elog-shadow);
+}
+
+.elog-workspace .tag,
+.elog-workspace .directory-tags a {
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-weight: 500;
+}
+
+/* ==========================================================================
+   TOP-RIGHT THEME DROPDOWN MENU
+   ========================================================================== */
+.elog-workspace .workspace-theme-menu > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--elog-line);
+    background: var(--elog-subtle);
+    color: var(--elog-mast-text);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+.elog-workspace .workspace-theme-menu > summary:hover {
+    border-color: var(--elog-mast-active);
+}
+.elog-workspace .workspace-theme-menu .theme-caret {
+    font-size: 11px;
+    opacity: 0.7;
+}
+.elog-workspace .workspace-theme-menu .workspace-menu-panel {
+    min-width: 196px;
+    padding: 6px;
+    background: var(--elog-paper);
+    border: 1px solid var(--elog-line);
+    border-radius: 8px;
+}
+.elog-workspace .workspace-theme-menu .theme-option {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--elog-body);
+    font-size: 13.5px;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+}
+.elog-workspace .workspace-theme-menu .theme-option:hover {
+    background: var(--elog-subtle);
+    color: var(--elog-ink);
+}
+.elog-workspace .workspace-theme-menu .theme-option[aria-checked="true"] {
+    background: var(--elog-subtle);
+    color: var(--elog-ink);
+    font-weight: 600;
+}
+.elog-workspace .workspace-theme-menu .theme-option-check {
+    margin-left: auto;
+    color: var(--elog-link);
+    font-weight: 700;
+    opacity: 0;
+}
+.elog-workspace .workspace-theme-menu .theme-option[aria-checked="true"] .theme-option-check {
+    opacity: 1;
+}
+.elog-workspace .theme-swatch {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    flex: none;
+    border: 1px solid rgba(15, 28, 46, 0.25);
+    display: inline-block;
+}
+.elog-workspace .theme-swatch-precision {
+    background: linear-gradient(135deg, #1d5bbf 50%, #f6f8fb 50%);
+}
+.elog-workspace .theme-swatch-control-room {
+    background: linear-gradient(135deg, #0c1117 50%, #2dd4bf 50%);
+}
+.elog-workspace .theme-swatch-workbench {
+    background: linear-gradient(135deg, #0f6659 50%, #e9eef3 50%);
+}
+.elog-workspace .theme-swatch-chronicle {
+    background: linear-gradient(135deg, #9a3412 50%, #f8f5ef 50%);
+}
+
+/* ==========================================================================
+   CONTROL ROOM — COMPLETE DARK MODE SURFACE OVERRIDES
+   ========================================================================== */
+:root[data-theme="control-room"] .elog-workspace .workspace-actions {
+    background: #10161e;
+}
+:root[data-theme="control-room"] .elog-workspace .directory-list,
+:root[data-theme="control-room"] .elog-workspace .directory-row,
+:root[data-theme="control-room"] .elog-workspace .directory-filters > summary,
+:root[data-theme="control-room"] .elog-workspace .directory-filters form,
+:root[data-theme="control-room"] .elog-workspace .directory-create form,
+:root[data-theme="control-room"] .elog-workspace .directory-editor form,
+:root[data-theme="control-room"] .elog-workspace .elog-records,
+:root[data-theme="control-room"] .elog-workspace .workspace-entry,
+:root[data-theme="control-room"] .elog-workspace .archive,
+:root[data-theme="control-room"] .elog-workspace #entry-zoom,
+:root[data-theme="control-room"] .elog-workspace #entry-zoom button,
+:root[data-theme="control-room"] .elog-workspace .workspace-menu-panel {
+    background: var(--elog-paper);
+    color: var(--elog-ink);
+    border-color: var(--elog-line);
+}
+:root[data-theme="control-room"] .elog-workspace input,
+:root[data-theme="control-room"] .elog-workspace select,
+:root[data-theme="control-room"] .elog-workspace textarea,
+:root[data-theme="control-room"] .elog-workspace .form-control,
+:root[data-theme="control-room"] .elog-workspace .form-select {
+    background: #0d131b;
+    color: var(--elog-ink);
+    border-color: #303f52;
+}
+:root[data-theme="control-room"] .elog-workspace .directory-active-filters a {
+    background: rgba(45, 212, 191, 0.14);
+    border-color: rgba(45, 212, 191, 0.35);
+    color: #5eead4;
+}
+:root[data-theme="control-room"] .elog-workspace .workspace-help-index li a {
+    color: var(--elog-ink);
+}
+:root[data-theme="control-room"] .elog-workspace .workspace-help-index li a:hover {
+    background: var(--elog-subtle);
+}
+:root[data-theme="control-room"] .elog-workspace .workspace-help-index li a span {
+    color: var(--elog-link);
+}
+:root[data-theme="control-room"] .elog-workspace .stamp::after {
+    background: var(--elog-paper);
+    box-shadow: 0 0 8px var(--elog-selected);
+}
+:root[data-theme="control-room"] .elog-workspace .table,
+:root[data-theme="control-room"] .elog-workspace .card {
+    --bs-table-bg: var(--elog-paper);
+    --bs-table-color: var(--elog-ink);
+    --bs-table-border-color: var(--elog-line);
+    --bs-card-bg: var(--elog-paper);
+    --bs-card-border-color: var(--elog-line);
+    color: var(--elog-ink);
+}
+
+/* ==========================================================================
+   CHRONICLE — EDITORIAL SERIF TYPOGRAPHY
+   ========================================================================== */
+:root[data-theme="chronicle"] .elog-workspace .workspace-brand,
+:root[data-theme="chronicle"] .elog-workspace .page-content h1,
+:root[data-theme="chronicle"] .elog-workspace .page-content h2,
+:root[data-theme="chronicle"] .elog-workspace .record-titleline h2,
+:root[data-theme="chronicle"] .elog-workspace .elog-record-title {
+    font-family: var(--elog-font-display);
+}
+:root[data-theme="chronicle"] .elog-workspace .workspace-wrap {
+    width: min(1040px, calc(100% - 64px));
+}
+:root[data-theme="chronicle"] .elog-workspace .elog-records {
+    border-left: 3px solid var(--elog-selected);
+}
+
+/* ==========================================================================
+   SPLIT WORKBENCH — DESKTOP LEFT SIDEBAR SHELL
+   ========================================================================== */
+@media (min-width: 960px) {
+    :root[data-theme="workbench"] .elog-workspace .workspace-mast.mast {
+        position: fixed;
+        inset: 0 auto 0 0;
+        width: 248px;
+        z-index: 40;
+        overflow-y: auto;
+        box-shadow: inset -1px 0 var(--elog-line);
+        padding: 18px 14px;
+    }
+    :root[data-theme="workbench"] .elog-workspace .workspace-mast .workspace-wrap {
+        width: 100%;
+        margin: 0;
+    }
+    :root[data-theme="workbench"] .elog-workspace .workspace-mast-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 16px;
+        min-height: 0;
+    }
+    :root[data-theme="workbench"] .elog-workspace .workspace-books {
+        flex-direction: column;
+        align-items: stretch;
+        border-left: 0;
+        border-top: 1px solid var(--elog-line);
+        padding: 14px 0 0;
+        gap: 4px;
+    }
+    :root[data-theme="workbench"] .elog-workspace .workspace-books-separator {
+        display: none;
+    }
+    :root[data-theme="workbench"] .elog-workspace .workspace-books a {
+        display: block;
+        padding: 7px 10px;
+        border-radius: 6px;
+        font-size: 13.5px;
+    }
+    :root[data-theme="workbench"] .elog-workspace .workspace-books a:hover {
+        background: var(--elog-subtle);
+    }
+    :root[data-theme="workbench"] .elog-workspace .workspace-books a[aria-current] {
+        background: #e3f4f0;
+        color: var(--elog-selected);
+        box-shadow: none;
+    }
+    :root[data-theme="workbench"] .elog-workspace .workspace-books a[aria-current]::after {
+        display: none;
+    }
+    :root[data-theme="workbench"] .elog-workspace .workspace-site-nav {
+        margin-left: 0;
+        flex-direction: column;
+        align-items: stretch;
+        border-top: 1px solid var(--elog-line);
+        padding-top: 12px;
+        gap: 8px;
+    }
+    :root[data-theme="workbench"] .elog-workspace .workspace-theme-menu > summary {
+        width: 100%;
+        justify-content: flex-start;
+    }
+    :root[data-theme="workbench"] .elog-workspace .workspace-theme-menu .theme-caret {
+        margin-left: auto;
+    }
+    :root[data-theme="workbench"] .elog-workspace .workspace-theme-menu .workspace-menu-panel,
+    :root[data-theme="workbench"] .elog-workspace .workspace-user-menu .workspace-menu-panel {
+        left: 0;
+        right: auto;
+        min-width: 216px;
+    }
+    :root[data-theme="workbench"] .elog-workspace .workspace-account {
+        border-top: 1px solid var(--elog-line);
+        padding-top: 12px;
+    }
+    :root[data-theme="workbench"] .elog-workspace .workspace-actions,
+    :root[data-theme="workbench"] .elog-workspace .workspace-viewport,
+    :root[data-theme="workbench"] .elog-workspace .workspace-footer {
+        margin-left: 248px;
+    }
+    :root[data-theme="workbench"] .elog-workspace .workspace-actions .workspace-wrap,
+    :root[data-theme="workbench"] .elog-workspace .workspace-main.workspace-wrap,
+    :root[data-theme="workbench"] .elog-workspace .workspace-footer.workspace-wrap {
+        width: min(1240px, calc(100% - 48px));
+    }
+}
+
+@media print {
+    :root[data-theme] {
+        background: #ffffff !important;
+        color-scheme: light !important;
+    }
+    .workspace-theme-menu {
+        display: none !important;
+    }
+}

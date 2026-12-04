@@ -11,6 +11,7 @@ elog_handle_delete_page();
 
 $isHomePage = ($ID == $conf['start'] && $ACT === 'show' && empty($REV) && empty($DATE_AT));
 $isHelpNs = ($ID === 'help' || strncmp($ID, 'help:', 5) === 0);
+$isProfile = ($ACT === 'profile');
 $isLogEntry = elog_is_log_entry($ID);
 $isBook = !$isHelpNs && elog_is_logbook_root();
 $readable = auth_quickaclcheck($ID) >= AUTH_READ;
@@ -22,8 +23,20 @@ $isPhotos = $galleryAction === 'photos';
 $isRootPlots = $galleryAction === 'rootplots';
 $isBookView = $isBook && ($ACT === 'show' || $isPhotos || $isRootPlots) && empty($REV) && empty($DATE_AT) && $readable;
 $isPrint = isset($_GET['elog_print']) && $_GET['elog_print'] === '1' && ($isEntryView || $isBookView);
+$canManageBook = $isBookView && elog_can_manage_book_start($ID);
+$canExportPdf = $ACT === 'show' && !empty($INFO['exists']) && $readable && !plugin_isdisabled('dw2pdf');
+$hasBookMenu = $isBookView && ($canManageBook || $canExportPdf);
 if (!$isPrint) elog_workspace_handle_tags();
 $fixedWidth = isset($_COOKIE['elog_fixed_width']) && $_COOKIE['elog_fixed_width'] === '1';
+$elogThemes = [
+    'precision' => 'Precision Lab',
+    'control-room' => 'Control Room',
+    'workbench' => 'Split Workbench',
+    'chronicle' => 'Chronicle',
+];
+$activeTheme = (isset($_COOKIE['elog_theme']) && isset($elogThemes[$_COOKIE['elog_theme']]))
+    ? $_COOKIE['elog_theme']
+    : 'precision';
 $bookId = ($isBook || $isLogEntry) ? getNS($ID) . ':' . $conf['start'] : '';
 $bookReadable = $bookId !== '' && auth_quickaclcheck($bookId) >= AUTH_READ && (!$isLogEntry || ($readable && !empty($INFO['exists'])));
 $bookPages = $bookReadable ? elog_get_pages(getNS($bookId)) : [];
@@ -64,7 +77,7 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
     }
 }
 ?><!DOCTYPE html>
-<html<?php echo !$isPrint ? ' data-theme="graphite"' : '' ?> lang="<?php echo hsc($conf['lang']) ?>" dir="<?php echo hsc($lang['direction']) ?>">
+<html<?php echo !$isPrint ? ' data-theme="' . hsc($activeTheme) . '"' : '' ?> lang="<?php echo hsc($conf['lang']) ?>" dir="<?php echo hsc($lang['direction']) ?>">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -78,12 +91,17 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
     if (!$isPrint) $stylesheets[] = 'workspace-theme.css';
     if ($isBookView && !$isPrint) $stylesheets[] = 'css/book-list.css';
     if ($isEntryView && !$isPrint) $stylesheets[] = 'css/detail.css';
+    if ($isProfile) $stylesheets[] = 'css/profile.css';
     $stylesheets[] = 'css/book-shell.css';
+    $isSourceEditor = in_array($ACT, ['book_info_form', 'newlog_form', 'edit_form', 'reply_form'], true);
+    if ($isSourceEditor) $stylesheets[] = 'css/editor.css';
+    if (!$isPrint) $stylesheets[] = 'css/themes.css';
     foreach ($stylesheets as $stylesheet):
         $styleUrl = tpl_basedir() . $stylesheet . '?v=' . (string) @filemtime(__DIR__ . '/' . $stylesheet);
     ?>
     <link rel="stylesheet" href="<?php echo hsc($styleUrl) ?>">
     <?php endforeach; ?>
+    <?php if ($isSourceEditor): ?><script defer src="<?php echo hsc(tpl_basedir() . 'editor.js?v=' . @filemtime(__DIR__ . '/editor.js')) ?>"></script><?php endif; ?>
     <style>.elog-workspace .page-content-entry { --entry-font-size: <?php echo hsc($entryFontSize) ?>; font-size: <?php echo hsc($entryFontSize) ?>; }</style>
 </head>
 <body class="elog-workspace<?php echo $isPrint ? ' elog-print-preview' : '' ?>">
@@ -101,6 +119,22 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
         </nav>
         <nav class="workspace-site-nav" aria-label="Site navigation">
             <a href="<?php echo wl('help:start') ?>"<?php echo $isHelpNs ? ' aria-current="page"' : '' ?>>Help</a>
+            <details class="workspace-menu workspace-theme-menu" data-theme-menu>
+                <summary aria-label="Theme">
+                    <span class="theme-swatch theme-swatch-<?php echo hsc($activeTheme) ?>" data-theme-current-swatch aria-hidden="true"></span>
+                    <span data-theme-label><?php echo hsc($elogThemes[$activeTheme]) ?></span>
+                    <span class="theme-caret" aria-hidden="true">▾</span>
+                </summary>
+                <div class="workspace-menu-panel" role="menu" aria-label="Select theme">
+                    <?php foreach ($elogThemes as $themeKey => $themeName): ?>
+                    <button type="button" role="menuitemradio" class="theme-option" data-theme-option="<?php echo hsc($themeKey) ?>" aria-checked="<?php echo $activeTheme === $themeKey ? 'true' : 'false' ?>">
+                        <span class="theme-swatch theme-swatch-<?php echo hsc($themeKey) ?>" aria-hidden="true"></span>
+                        <span class="theme-option-name"><?php echo hsc($themeName) ?></span>
+                        <span class="theme-option-check" aria-hidden="true">✓</span>
+                    </button>
+                    <?php endforeach; ?>
+                </div>
+            </details>
         </nav>
         <div class="workspace-account">
             <?php if (empty($INFO['userinfo'])): ?><a href="<?php echo wl($ID, 'do=login') ?>">Login</a><?php else: ?>
@@ -112,11 +146,10 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
         </div>
     </div>
 </header>
-<?php if (!$isHomePage && ($bookReadable || !empty($INFO['isadmin']) || ($ACT === 'show' && !empty($INFO['exists']) && $readable && ($isLogEntry || $isBook)))): ?>
+<?php if (!$isHomePage && !$isProfile && ($bookReadable || !empty($INFO['isadmin']) || ($ACT === 'show' && !empty($INFO['exists']) && $readable && ($isLogEntry || $isBook)))): ?>
 <div class="workspace-actions action-row"><div class="workspace-wrap workspace-action-row action-links">
     <?php if ($bookReadable): ?>
     <nav class="workspace-book-actions" aria-label="Logbook actions">
-        <?php if (elog_can_post(getNS($bookId))): ?><a class="workspace-primary action-primary" href="<?php echo wl($bookId, 'do=newlog') ?>">New Log</a><?php endif; ?>
         <a href="<?php echo wl($bookId, elog_list_state()) ?>#elog-find">Find</a>
         <span class="workspace-section-links section-links" role="group" aria-label="Logbook sections"><a class="workspace-section-link" href="<?php echo wl($bookId, elog_list_state()) ?>"<?php echo $isEntryView ? ' aria-current="location"' : ($isBookView && !$isPhotos && !$isRootPlots ? ' aria-current="page"' : '') ?>>Entries <span><?php echo count($bookPages) ?></span></a>
         <a class="workspace-section-link" href="<?php echo wl($bookId, 'do=photos') ?>"<?php echo $isPhotos ? ' aria-current="page"' : '' ?>>Photos <span><?php echo $photoCount ?></span></a>
@@ -125,15 +158,17 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
     <?php endif; ?>
     <?php if (!$isEntryView): ?><nav class="workspace-page-actions" aria-label="Page actions">
         <?php if ($isBookView) elog_render_print_link($ID, $printQuery); ?>
-        <?php if ($isBookView && (!empty($INFO['exists']) || !empty($INFO['isadmin']))): ?><details class="workspace-menu workspace-book-menu"><summary aria-label="More logbook actions">⋯</summary><div class="workspace-menu-panel"><?php endif; ?>
-        <?php if ($ACT === 'show' && !empty($INFO['exists']) && $readable && !plugin_isdisabled('dw2pdf')): ?>
+        <?php if ($hasBookMenu): ?><details class="workspace-menu workspace-book-menu"><summary aria-label="More logbook actions">⋯</summary><div class="workspace-menu-panel"><?php endif; ?>
+        <?php if ($canExportPdf): ?>
             <?php if ($isLogEntry): ?><a href="<?php echo wl($ID, ['do' => 'export_pdf', 'rev' => $REV]) ?>">Entry PDF</a><?php elseif ($isBook): ?><a href="<?php echo wl($ID, ['do' => 'export_pdfns', 'book_ns' => getNS($ID), 'book_title' => getNS($ID), 'book_skipforbiddenpages' => 1]) ?>">Logbook PDF</a><?php endif; ?>
         <?php endif; ?>
-        <?php elog_render_page_edit_actions($ID, $delete_view_digest); ?>
-        <?php if ($isBookView && !empty($INFO['exists'])): ?><details class="workspace-book-information"><summary>Book information</summary><div><?php tpl_content(false); ?></div></details><?php endif; ?>
-        <?php if ($isBookView && (!empty($INFO['exists']) || !empty($INFO['isadmin']))): ?></div></details><?php endif; ?>
+        <?php if ($canManageBook): ?><a href="<?php echo wl($ID, 'do=elog_book_info_edit') ?>"><?php echo page_exists($ID) ? 'Edit' : 'Create' ?> book information</a><?php endif; ?>
+        <?php if ($isBookView) elog_render_page_delete_action($ID, $delete_view_digest, ' book information');
+              else elog_render_page_edit_actions($ID, $delete_view_digest); ?>
+        <?php if ($hasBookMenu): ?></div></details><?php endif; ?>
     </nav><?php endif; ?>
     <label class="workspace-width"><input type="checkbox" <?php echo $fixedWidth ? 'checked' : '' ?> onchange="document.cookie='elog_fixed_width='+(this.checked?'1':'0')+';path=/;max-age=31536000';location.reload();"> Desktop width</label>
+    <?php if ($bookReadable && elog_can_post(getNS($bookId))): ?><a class="workspace-primary action-primary" href="<?php echo wl($bookId, 'do=newlog') ?>">New Log</a><?php endif; ?>
 </div></div>
 <?php endif; ?>
 <?php endif; ?>
@@ -145,6 +180,17 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
     if ($isPrint && $isBookView) {
         echo '<h1>' . hsc($bookTitle) . '</h1>';
         elog_render_list(true, $bookPages);
+    } elseif ($isProfile) {
+        echo '<section class="workspace-profile">';
+        tpl_content(false);
+        echo '</section>';
+    } elseif ($ACT == 'book_info_form') {
+        $bookInfo = isset($_POST['book_info']) && is_string($_POST['book_info']) ? $_POST['book_info'] : (page_exists($ID) ? rawWiki($ID) : '');
+        $bookInfoDigest = isset($_POST['source_digest']) && is_string($_POST['source_digest']) ? $_POST['source_digest'] : hash('sha256', $bookInfo);
+        echo '<h1>' . (page_exists($ID) ? 'Edit' : 'Create') . ' book information</h1><form class="workspace-book-info-form" method="post" action="' . wl($ID) . '">';
+        echo '<input type="hidden" name="do" value="elog_book_info_save"><input type="hidden" name="sectok" value="' . hsc(getSecurityToken()) . '"><input type="hidden" name="source_digest" value="' . hsc($bookInfoDigest) . '">';
+        elog_render_source_editor('wiki__text', 'book_info', 'Logbook information', $bookInfo, 'book');
+        echo '<button type="submit">Save</button> <a href="' . hsc(wl($ID)) . '">Cancel</a></form>';
     } elseif ($ACT == 'newlog_form') {
         $ns = getNS($ID); $meta = elog_get_existing_metadata($ns);
         elog_render_log_form($ns, $meta['categories'], $meta['tags'], 'new');
@@ -177,6 +223,18 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
             echo '<p class="range">' . hsc($range . ' · ' . date('T', $last)) . '</p>';
         }
         echo '</div>';
+        if (page_exists($ID)) {
+            $GLOBALS['elog_rendering_book_info'] = true;
+            try { ob_start(); tpl_content(false); $bookContent = ob_get_clean(); }
+            finally { unset($GLOBALS['elog_rendering_book_info']); }
+            $bookContent = preg_replace_callback('~<h1\b[^>]*>.*?</h1>~is', function ($match) use ($bookTitle) {
+                $heading = trim(html_entity_decode(strip_tags($match[0]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                return $heading === trim($bookTitle) ? '' : $match[0];
+            }, $bookContent, 1);
+            if (trim(strip_tags($bookContent)) !== '' || preg_match('~<(?:img|iframe|video|audio|object|embed)\b~i', $bookContent)) {
+                echo '<div class="workspace-book-intro">' . $bookContent . '</div>';
+            }
+        }
         if ($isPhotos) elog_render_gallery(getNS($ID), $bookPages);
         else elog_render_list(false, $bookPages);
     } elseif ($isEntryView) {
@@ -224,6 +282,44 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
     }
     window.addEventListener('hashchange', focusFind);
     focusFind();
+}());
+</script>
+<?php endif; ?>
+<?php if (!$isPrint): ?>
+<script>
+(function () {
+    var menu = document.querySelector('[data-theme-menu]');
+    if (!menu) return;
+    var label = menu.querySelector('[data-theme-label]');
+    var swatch = menu.querySelector('[data-theme-current-swatch]');
+    var options = menu.querySelectorAll('[data-theme-option]');
+    function applyTheme(key, name) {
+        document.documentElement.setAttribute('data-theme', key);
+        document.cookie = 'elog_theme=' + encodeURIComponent(key) + ';path=/;max-age=31536000;SameSite=Lax';
+        if (label && name) label.textContent = name;
+        if (swatch) swatch.className = 'theme-swatch theme-swatch-' + key;
+        options.forEach(function (btn) {
+            btn.setAttribute('aria-checked', String(btn.getAttribute('data-theme-option') === key));
+        });
+    }
+    options.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var key = btn.getAttribute('data-theme-option');
+            var nameEl = btn.querySelector('.theme-option-name');
+            applyTheme(key, nameEl ? nameEl.textContent : key);
+            menu.removeAttribute('open');
+        });
+    });
+    document.addEventListener('click', function (ev) {
+        if (menu.hasAttribute('open') && !menu.contains(ev.target)) {
+            menu.removeAttribute('open');
+        }
+    });
+    document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && menu.hasAttribute('open')) {
+            menu.removeAttribute('open');
+        }
+    });
 }());
 </script>
 <?php endif; ?>

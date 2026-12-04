@@ -5,7 +5,16 @@ base=http://127.0.0.1/doku.php
 root=/var/www/html
 work=$(mktemp -d)
 cp "$root/conf/acl.auth.php" "$work/acl.auth.php"
-trap 'cp "$work/acl.auth.php" "$root/conf/acl.auth.php"; rm -rf "$work"' EXIT
+cp "$root/conf/users.auth.php" "$work/users.auth.php"
+cp "$root/data/pages/workflow/start.txt" "$work/workflow-start.txt"
+cleanup() {
+    cp "$work/acl.auth.php" "$root/conf/acl.auth.php"
+    cp "$work/users.auth.php" "$root/conf/users.auth.php"
+    cp "$work/workflow-start.txt" "$root/data/pages/workflow/start.txt"
+    rm -rf "$root/data/pages/managercheck" "$root/data/meta/managercheck" "$root/data/attic/managercheck"
+    rm -rf "$work"
+}
+trap cleanup EXIT
 check() {
     if "$@"; then echo "[PASS] $label"; else echo "[FAIL] $label"; exit 1; fi
 }
@@ -58,3 +67,52 @@ curl -fsS -b "$work/member" "$base?id=workflow:start" > "$work/no-post"
 label='Writable start does not expose New Log without namespace create'; check bash -c '! grep -Fq "do=newlog" "$1"' _ "$work/no-post"
 curl -fsS -b "$work/member" "$base?id=workflow:start&do=newlog" > "$work/no-form"
 label='Namespace without create cannot open posting form'; check bash -c '! grep -Fq "id=\"log_form\"" "$1"' _ "$work/no-form"
+
+# Book management is a separate role from entry editing and namespace ACLs.
+awk -F: 'BEGIN { OFS=":" } $1 == "e2e_member" { $1="e2e_manager"; $5="logbook_manager"; print }' "$work/users.auth.php" >> "$root/conf/users.auth.php"
+curl -fsS -c "$work/manager" --data-urlencode do=login --data-urlencode id=start --data-urlencode u=e2e_manager --data-urlencode "p=$E2E_PW" "$base" > /dev/null
+curl -fsS -b "$work/manager" "$base?id=start" > "$work/manager-home"
+manager_token=$(grep -o 'name="sectok" value="[^"]*"' "$work/manager-home" | head -1 | cut -d'"' -f4)
+label='Logbook manager can create books'; check has 'name="new_logbook_name"' "$work/manager-home"
+curl -fsS -b "$work/manager" --data-urlencode id=start --data-urlencode do=add_logbook --data-urlencode "sectok=$manager_token" --data-urlencode new_logbook_name=managercheck "$base" > /dev/null
+label='Manager creation saves the start page'; check test -f "$root/data/pages/managercheck/start.txt"
+curl -fsS -b "$work/manager" "$base?id=workflow:start&do=elog_book_info_edit" > "$work/book-form"
+book_digest=$(grep -o 'name="source_digest" value="[^"]*"' "$work/book-form" | head -1 | cut -d'"' -f4)
+label='Manager can edit a readable book introduction'; check test -n "$book_digest"
+curl -fsS -b "$work/manager" --data-urlencode id=workflow:start --data-urlencode do=elog_book_info_save --data-urlencode "sectok=$manager_token" --data-urlencode "source_digest=$book_digest" --data-urlencode 'book_info======= Workflow ======
+
+Manager introduction.' "$base" > /dev/null
+label='Manager can save a readable book introduction'; check has 'Manager introduction.' "$root/data/pages/workflow/start.txt"
+curl -fsS "$base?id=workflow:start" > "$work/book-display"
+label='Book introduction is visible to readers'; check has 'Manager introduction.' "$work/book-display"
+curl -fsS -b "$work/manager" --data-urlencode id=workflow:start --data-urlencode do=elog_book_info_save --data-urlencode "sectok=$manager_token" --data-urlencode "source_digest=$book_digest" --data-urlencode 'book_info=Stale introduction' "$base" > "$work/book-conflict"
+label='Stale introduction is rejected'; check has 'changed since you opened' "$work/book-conflict"
+label='Rejected edit retains submitted text'; check has 'Stale introduction' "$work/book-conflict"
+curl -fsS -b "$work/manager" "$base?id=private:start&do=elog_book_info_edit" > "$work/private-form"
+label='Manager cannot edit unreadable books'; check bash -c '! grep -Fq "name=\"book_info\"" "$1"' _ "$work/private-form"
+curl -fsS -b "$work/manager" "$base?id=workflow:94&do=edit" > "$work/manager-entry"
+label='Manager cannot open the numbered entry editor'; check bash -c '! grep -Fq "id=\"log_form\"" "$1"' _ "$work/manager-entry"
+curl -fsS -b "$work/member" "$base?id=workflow:start&do=elog_book_info_edit" > "$work/member-book-form"
+label='Ordinary member cannot open book editor'; check bash -c '! grep -Fq "name=\"book_info\"" "$1"' _ "$work/member-book-form"
+rm "$root/data/pages/workflow/start.txt"
+curl -fsS -b "$work/manager" "$base?id=workflow:start" > "$work/missing-book"
+label='Manager is offered creation for a missing book introduction'; check has 'Create book information' "$work/missing-book"
+curl -fsS -b "$work/manager" "$base?id=workflow:start&do=elog_book_info_edit" > "$work/missing-form"
+missing_digest=$(grep -o 'name="source_digest" value="[^"]*"' "$work/missing-form" | head -1 | cut -d'"' -f4)
+curl -fsS -b "$work/manager" --data-urlencode id=workflow:start --data-urlencode do=elog_book_info_save --data-urlencode "sectok=$manager_token" --data-urlencode "source_digest=$missing_digest" --data-urlencode 'book_info=Recreated introduction.' "$base" > /dev/null
+label='Manager can recreate a missing book introduction'; check has 'Recreated introduction.' "$root/data/pages/workflow/start.txt"
+
+# Exercise DokuWiki's native profile form and validation through the workspace.
+curl -fsS -b "$work/member" "$base?id=start&do=profile" > "$work/profile"
+profile_token=$(grep -o 'name="sectok" value="[^"]*"' "$work/profile" | head -1 | cut -d'"' -f4)
+label='Profile uses the workspace presentation'; check has 'class="workspace-profile"' "$work/profile"
+label='Profile retains the native account form'; check has 'id="dw__register"' "$work/profile"
+label='Profile retains the native token form'; check has 'id="dw__profiletoken"' "$work/profile"
+label='Profile does not show a page URL action'; check bash -c '! grep -Fq "Copy page URL" "$1"' _ "$work/profile"
+label='Profile has a security token'; check test -n "$profile_token"
+curl -fsS -b "$work/member" --data-urlencode id=start --data-urlencode do=profile --data-urlencode save=1 --data-urlencode "sectok=$profile_token" --data-urlencode 'fullname=Invalid profile' --data-urlencode 'email=member@example.com' --data-urlencode "oldpass=$E2E_PW" --data-urlencode 'newpass=first-password' --data-urlencode 'passchk=second-password' "$base" > "$work/profile-invalid"
+label='Invalid profile update returns the native form'; check has 'id="dw__register"' "$work/profile-invalid"
+label='Invalid profile update does not change the account'; check bash -c '! grep -Fq "Invalid profile" "$1"' _ "$root/conf/users.auth.php"
+curl -fsS -b "$work/member" --data-urlencode id=start --data-urlencode do=profile --data-urlencode save=1 --data-urlencode "sectok=$profile_token" --data-urlencode 'fullname=E2E Profile Updated' --data-urlencode 'email=member@example.com' --data-urlencode "oldpass=$E2E_PW" "$base" > "$work/profile-saved"
+label='Native profile update saves the name'; check has 'E2E Profile Updated' "$root/conf/users.auth.php"
+label='Successful profile update reports its result'; check has 'successfully updated' "$work/profile-saved"

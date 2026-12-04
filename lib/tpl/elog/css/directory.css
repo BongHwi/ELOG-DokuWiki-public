@@ -1,12 +1,8 @@
 /* Logbook directory and native help index. */
 .workspace-intro { max-width: 760px; margin-bottom: 24px; }
 .workspace-intro h1 { margin: 0 0 8px; }
+.workspace-intro .secedit { display: none; }
 .workspace-directory { margin: 0 0 32px; }
-.directory-heading h2 { margin: 0; font-size: 1.35rem; }
-.directory-heading p { color: var(--elog-muted); margin: 4px 0 16px; }
-.directory-filters { margin-bottom: 16px; border: 1px solid var(--elog-line); border-radius: 4px; background: var(--elog-rail); }
-.directory-filters > summary { cursor: pointer; padding: 10px 14px; font-weight: 600; color: var(--elog-ink); }
-.directory-filters form { padding: 0 14px 14px; }
 .directory-filter-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
 .directory-filter-grid label, .directory-editor label { display: grid; gap: 4px; font-size: .85rem; font-weight: 600; }
 .directory-filter-grid select, .directory-editor input { width: 100%; min-width: 0; padding: 7px 8px; border: 1px solid var(--elog-line); border-radius: 3px; background: white; color: var(--elog-ink); }
@@ -28,7 +24,6 @@
 .directory-editor p { color: var(--elog-muted); font-size: .8rem; }
 .directory-editor button { justify-self: start; }
 .directory-empty { padding: 18px 12px; color: var(--elog-muted); }
-.workspace-site-content { border-top: 1px solid var(--elog-line); padding-top: 18px; }
 .workspace-help-index { max-width: 760px; margin-bottom: 30px; }
 .workspace-help-index h2 { font-size: 1.2rem; }
 .workspace-help-index ul { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--elog-line); }
@@ -51,22 +46,8 @@
 .directory-active-filters a { padding: 4px 8px; border: 1px solid #a9c8c3; border-radius: 3px; background: #edf5f3; color: #245b55; font-size: .8rem; }
 .directory-active-filters .directory-clear { background: transparent; border-color: transparent; text-decoration: underline; }
 
-/* Keep the directory heading compact while the filter form stays in flow. */
-.workspace-directory { margin-bottom: 14px; }
-.directory-heading { display: grid; margin-bottom: 14px; }
-.directory-heading h2, .directory-heading .directory-filters { grid-area: 1 / 1; }
-.directory-heading h2 { align-self: start; padding-top: 7px; font-size: 1.2rem; pointer-events: none; }
-.directory-heading h2 span { margin-left: 4px; color: #667975; font-size: .75rem; font-weight: 400; }
-.directory-heading .directory-filters { margin: 0; border: 0; background: transparent; }
-.directory-filters > summary { display: block; width: fit-content; margin-left: auto; padding: 7px 11px; border: 1px solid var(--elog-line); border-radius: 4px; background: white; color: var(--elog-ink); font-size: .85rem; }
-.directory-filters > summary::-webkit-details-marker { display: none; }
-.directory-filters > summary::after { content: ' +'; }
-.directory-filters[open] > summary::after { content: ' −'; }
-.directory-filters form { margin-top: 8px; padding: 12px; border: 1px solid #d5dfdd; background: white; }
 .directory-row { background: white; padding: 13px 12px; }
 .directory-list { border-top-color: var(--elog-line); }
-.workspace-site-content { padding: 0; border-top: 0; }
-.workspace-site-content > summary { cursor: pointer; padding: 8px 0; color: var(--elog-ink); font-size: .85rem; font-weight: 600; }
 @media (max-width: 700px) {
   .directory-row { gap: 6px; }
   .directory-book h3 { margin-bottom: 4px; }
@@ -75,17 +56,26 @@
 }
 
 /* The home archive follows the same table layout as the workspace preview. */
-.workspace-intro .secedit, .workspace-intro .sectionedit, .workspace-site-content .secedit, .workspace-site-content .sectionedit { display: none; }
-.directory-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0 12px; margin-bottom: 16px; }
-.directory-heading h2 { grid-area: 1 / 1; }
-.directory-heading .directory-filters { grid-area: 1 / 1; }
-.directory-heading h2 { padding-top: 7px; font-size: 20px; }
-.directory-heading h2 span { font: 13px/1.4 monospace; color: var(--elog-muted); }
-.directory-filters { position: relative; }
-.directory-filters > summary { min-height: 36px; padding: 7px 12px; }
+/* The directory forms stay in the document flow when opened. */
+.directory-heading { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 10px; margin-bottom: 16px; }
+.directory-heading h2 { grid-area: 1 / 1; z-index: 1; pointer-events: none; margin: 0; padding-top: 7px; font-size: 20px; }
+.directory-heading h2 span { margin-left: 4px; font: 13px/1.4 monospace; color: var(--elog-muted); }
+.directory-tools { grid-area: 1 / 1; display: grid; grid-template-columns: minmax(0, 1fr) auto 83px auto; align-items: start; gap: 8px; min-width: 0; }
+.directory-filters, .directory-create { min-width: 0; }
+.directory-create { grid-area: 1 / 2; z-index: 1; }
+.directory-filters { grid-area: 1 / 1 / 2 / 4; }
+.workspace-home-menu { grid-area: 1 / 4; }
+.directory-filters > summary, .directory-create > summary { display: block; min-height: 36px; padding: 7px 12px; border: 1px solid var(--elog-line); border-radius: 4px; cursor: pointer; font-size: .85rem; font-weight: 600; }
+.directory-filters > summary { width: fit-content; margin-left: auto; background: white; color: var(--elog-ink); }
+.directory-filters > summary::-webkit-details-marker, .directory-create > summary::-webkit-details-marker { display: none; }
 .directory-filters > summary::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 10px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
-.directory-filters[open] > summary::after { content: ''; transform: translateY(2px) rotate(225deg); }
-.directory-filters form { width: 100%; border-radius: 4px; }
+.directory-filters[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.directory-filters form { width: min(500px, 100%); margin: 8px 0 0 auto; padding: 12px; border: 1px solid #d5dfdd; border-radius: 4px; background: white; }
+.directory-create > summary { width: fit-content; margin-left: auto; border-color: var(--elog-selected); background: var(--elog-selected); color: white; }
+.directory-create form { display: grid; gap: 10px; width: min(260px, calc(100vw - 32px)); margin-top: 8px; padding: 12px; border: 1px solid var(--elog-line); border-radius: 4px; background: white; }
+.directory-create label { display: grid; gap: 4px; font-size: .85rem; font-weight: 600; }
+.directory-create input { width: 100%; min-width: 0; padding: 7px 8px; border: 1px solid var(--elog-line); border-radius: 3px; }
+.directory-create button { justify-self: start; border: 1px solid var(--elog-selected); border-radius: 3px; background: var(--elog-selected); color: white; padding: 7px 12px; }
 .directory-list { width: 100%; border-collapse: collapse; background: white; }
 .directory-list th, .directory-list td { padding: 12px; border-bottom: 1px solid var(--elog-line); text-align: start; }
 .directory-list thead { background: var(--elog-subtle); color: var(--elog-secondary); font-size: 13px; }
@@ -99,13 +89,12 @@
 .directory-list .directory-actions { width: 1%; padding-inline: 4px 8px; font: inherit; }
 .directory-editor { position: relative; }
 .directory-mobile-label, .directory-visually-hidden { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
-.workspace-home-menu .workspace-new-book { display: grid; gap: 8px; padding: 10px; }
-.workspace-home-menu .workspace-new-book input { min-width: 0; width: 100%; }
 @media (max-width: 700px) {
   .directory-list .directory-first { display: none; }
   .directory-list th, .directory-list td { padding: 8px; }
 }
 @media (max-width: 480px) {
+  .directory-tools { grid-area: 2 / 1; }
   .directory-list thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
   .directory-list, .directory-list tbody { display: block; }
   .directory-list .directory-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; padding: 12px; border-bottom: 1px solid var(--elog-line); }
@@ -118,6 +107,3 @@
   .directory-editor[open] form { position: absolute; width: min(330px, 85vw); }
 }
 .elog-workspace .workspace-home-menu > summary { padding: 5px 10px; font-size: 18px; }
-.workspace-home-menu { grid-area: 1 / 2; align-self: start; }
-.workspace-home-menu .workspace-new-book button { background: var(--elog-selected); color: white; text-align: center; }
-.directory-heading:not(:has(.workspace-home-menu)) { grid-template-columns: 1fr; }
