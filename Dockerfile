@@ -73,6 +73,8 @@ COPY conf/mime.local.conf.dist /var/www/html/conf/mime.local.conf
 
 # ELOG guard plugin: entries are append-only for non-administrators
 COPY lib/plugins/elogguard /var/www/html/lib/plugins/elogguard
+COPY lib/plugins/elogtranslate /var/www/html/lib/plugins/elogtranslate
+COPY conf/elogtranslate.php.dist /var/www/html/conf/elogtranslate.php.dist
 
 # Include the application and sample content for standalone image deployments.
 COPY lib/tpl/elog /var/www/html/lib/tpl/elog

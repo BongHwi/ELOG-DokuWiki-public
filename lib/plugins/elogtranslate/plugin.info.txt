@@ -1,0 +1,5 @@
+base   elogtranslate
+date   2026-12-04
+name   ELOG Translation
+desc   Generate, review, and publish translations of numbered ELOG entries.
+url    https://github.com/BongHwi/ELOG-DokuWiki-public

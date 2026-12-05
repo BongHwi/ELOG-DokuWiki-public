@@ -1,0 +1,39 @@
+<?php
+
+// Optional server-side configuration for ELOG Translation.
+// Administrators can register, edit, test and delete OpenAI-compatible and Google
+// profiles directly from the DokuWiki Admin -> ELOG Translation UI without this file.
+//
+// Copy to conf/elogtranslate.php only if you want to seed static profiles via PHP/env
+// or restrict which OpenAI-compatible base URLs the web UI may use.
+return [
+    // Optional: uncomment to restrict UI-registered OpenAI-compatible base URLs to an allowlist.
+    // '_allowed_endpoints' => ['https://api.openai.com/v1', 'http://host.docker.internal:11434/v1'],
+
+    // Example primary OpenAI-compatible profile (empty 'books' applies to all logbooks):
+    // 'openai-main' => [
+    //     'type' => 'openai',
+    //     'url' => 'https://api.openai.com/v1',
+    //     'model' => 'gpt-4o-mini',
+    //     'api_key' => getenv('ELOG_TRANSLATION_API_KEY') ?: '',
+    //     'role' => 'primary',
+    //     'books' => [], // Empty = all logbooks; specify ['demo'] to restrict.
+    //     'json_mode' => true,
+    //     'reasoning_effort' => 'none', // Optional: none, minimal, low, medium, high
+    //     'max_output_tokens' => 4096,
+    //     'output_limit_field' => 'max_tokens', // Or 'max_completion_tokens'.
+    //     'input_usd_per_million' => '0.15',
+    //     'output_usd_per_million' => '0.60',
+    //     'monthly_limit_usd' => '10.00',
+    // ],
+
+    // Example Google Cloud Translation fallback profile:
+    // 'google-fallback' => [
+    //     'type' => 'google',
+    //     'api_key' => getenv('ELOG_GOOGLE_TRANSLATION_API_KEY') ?: '',
+    //     'role' => 'fallback',
+    //     'books' => [],
+    //     'character_usd_per_million' => '20.00',
+    //     'monthly_limit_usd' => '5.00',
+    // ],
+];

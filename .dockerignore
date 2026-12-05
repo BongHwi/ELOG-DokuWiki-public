@@ -7,10 +7,13 @@
 !conf/
 !conf/userstyle.css
 !conf/mime.local.conf.dist
+!conf/elogtranslate.php.dist
 !lib/
 !lib/plugins/
 !lib/plugins/elogguard/
 !lib/plugins/elogguard/**
+!lib/plugins/elogtranslate/
+!lib/plugins/elogtranslate/**
 !lib/tpl/
 !lib/tpl/elog/
 !lib/tpl/elog/**

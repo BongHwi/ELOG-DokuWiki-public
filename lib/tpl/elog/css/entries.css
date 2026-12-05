@@ -407,3 +407,61 @@ body.elog-workspace .page-content .elog-record-day {
   .elog-day-sheet { border-color: #bbb; }
   .elog-record-stamp::after { display: none; }
 }
+.elog-list-lang-form {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0 12px;
+}
+.elog-list-lang-form select {
+  min-height: 30px;
+  padding: 2px 8px;
+  font-size: 13px;
+  border: 1px solid var(--elog-line);
+  border-radius: 4px;
+  background: var(--elog-paper);
+  color: var(--elog-ink);
+}
+.elog-list-tr-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: middle;
+  background: var(--elog-subtle);
+  color: var(--elog-selected);
+}
+.elog-list-tr-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 1px 8px;
+  margin-left: 4px;
+  border: 1px solid var(--elog-line);
+  border-radius: 4px;
+  background: var(--elog-rail);
+  color: var(--elog-selected);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.elog-list-tr-btn:hover { background: var(--elog-subtle); }
+.elog-list-tr-btn:disabled { opacity: .65; cursor: progress; }
+@keyframes elog-list-flash-fade {
+  0% { background-color: color-mix(in srgb, var(--elog-selected, #1d5bbf) 16%, transparent); border-left-color: var(--elog-selected, #1d5bbf); }
+  100% { background-color: transparent; border-left-color: transparent; }
+}
+@keyframes elog-list-pending-pulse {
+  0%, 100% { opacity: .62; }
+  50% { opacity: .42; }
+}
+.elog-full-entry-body .elog-tr-flash {
+  border-left: 3px solid transparent;
+  padding-left: 8px;
+  border-radius: 3px;
+  animation: elog-list-flash-fade 1.8s ease-out forwards;
+}
+.elog-full-entry-body .elog-tr-pending-block {
+  animation: elog-list-pending-pulse 1.4s ease-in-out infinite;
+}
