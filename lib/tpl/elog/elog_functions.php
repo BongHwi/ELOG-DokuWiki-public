@@ -313,8 +313,18 @@ function elog_build_threaded_list($pages) {
  * Render the ELOG list
  */
 function elog_render_list($print = false, $all_pages = null) {
-    global $ID, $INPUT;
+    global $ID, $INPUT, $elogChosenLanguage, $conf;
     if ($all_pages === null) $all_pages = elog_get_pages(getNS($ID));
+    $listTrHelper = !plugin_isdisabled('elogtranslate') ? plugin_load('helper', 'elogtranslate') : null;
+    $listBrowserLang = function_exists('elog_translation_browser_language')
+        ? elog_translation_browser_language($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '')
+        : null;
+    $listLang = $elogChosenLanguage ?? ($listBrowserLang ?? 'original');
+    $listLocale = $listLang !== 'original'
+        ? $listLang
+        : ($listBrowserLang ?? (function_exists('elog_translation_browser_language') ? (elog_translation_browser_language($conf['lang'] ?? '') ?? 'en') : 'en'));
+    $listCopy = function_exists('elog_translation_reader_copy') ? elog_translation_reader_copy($listLocale) : null;
+    $listHasInlineBtn = false;
     $state = array_merge(array_fill_keys(['find_id', 'filter_author', 'filter_type', 'filter_category', 'filter_tag', 'filter_year', 'filter_month'], ''), ['mode' => 'full', 'limit' => '20'], elog_list_state());
     if (!in_array($state['mode'], ['summary', 'compact', 'threaded', 'full'], true)) $state['mode'] = 'full';
     if (!in_array($state['limit'], ['20', '50', '100', '200', 'all'], true)) $state['limit'] = '20';
@@ -358,6 +368,9 @@ function elog_render_list($print = false, $all_pages = null) {
     }
     if (!$display) { echo '<p class="elog-empty">No matching entries found.</p>'; return; }
     $attachments = elog_attachment_files(getNS($ID));
+    $preloadedDefaults = ($listTrHelper && $listLang !== 'original')
+        ? $listTrHelper->preloadListDefaults(array_column($display, 'full_id'), $listLang)
+        : [];
     echo '<div class="elog-records elog-mode-' . hsc($state['mode']) . '">';
     $previous_day = null;
     foreach ($display as $page) {
@@ -371,6 +384,23 @@ function elog_render_list($print = false, $all_pages = null) {
             $previous_day = $day;
         }
         $data = elog_get_entry_data($page['full_id']);
+        $listTr = null;
+        $canInlineTr = false;
+        $inlineTrHash = '';
+        if ($listTrHelper && $listLang !== 'original') {
+            $inspected = $listTrHelper->inspectListEntry(
+                $page['full_id'],
+                $data,
+                $listLang,
+                $preloadedDefaults,
+                $state['mode'] !== 'compact',
+                !$print && $state['mode'] !== 'compact'
+            );
+            $listTr = $inspected['translation'];
+            $canInlineTr = $inspected['can_inline'];
+            $inlineTrHash = $inspected['hash'];
+        }
+        $displaySubject = $listTr !== null ? $listTr['title'] : $page['subject'];
         $image = null;
         if (!$print && $state['mode'] === 'full') {
             foreach ($attachments[$page['id']] ?? [] as $file) {
@@ -385,7 +415,8 @@ function elog_render_list($print = false, $all_pages = null) {
         echo '<div class="elog-record-main' . ($full ? ' record-main' : '') . ($has_preview ? ' elog-has-preview has-media' : '') . '"' . ($depth ? ' style="--thread-depth:' . (int)$depth . '"' : '') . '><div class="elog-record-content"><div class="elog-record-title' . ($full ? ' record-titleline' : '') . '">';
         if ($depth) echo '<span aria-hidden="true">↳ </span>';
         if ($full) echo '<h2>';
-        echo '<a' . ($full ? ' class="subject"' : '') . ' href="' . $entry_url . '">' . hsc($page['subject']) . '</a>';
+        echo '<a class="elog-list-subject' . ($full ? ' subject' : '') . '" href="' . $entry_url . '"' . ($listTr !== null ? ' lang="' . hsc($listLang) . '"' : '') . '>' . hsc($displaySubject) . '</a>';
+        if ($listTr !== null && $listCopy) echo ' <span class="elog-list-tr-badge">' . hsc($listCopy['label']) . '</span>';
         if ($full) echo '</h2>';
         $count = count($attachments[$page['id']] ?? []);
         if ($count && (!$full || !$has_preview)) echo ' <span class="elog-attachment-indicator" title="' . $count . ' attachment' . ($count === 1 ? '' : 's') . '">📎 ' . $count . '</span>';
@@ -399,6 +430,14 @@ function elog_render_list($print = false, $all_pages = null) {
         foreach (['author' => ['filter_author', 'By'], 'type' => ['filter_type', 'Type ·'], 'category' => ['filter_category', 'Category ·']] as $field => $item) {
             if ($page[$field] !== '') echo '<span>' . $item[1] . ' ' . elog_filter_link($ID, $item[0], $page[$field], $page[$field]) . '</span> ';
         }
+        if ($canInlineTr && $listCopy) {
+            $listHasInlineBtn = true;
+            echo ' <button type="button" class="elog-list-tr-btn"'
+                . ' data-entry="' . hsc($page['full_id']) . '"'
+                . ' data-lang="' . hsc($listLang) . '"'
+                . ' data-hash="' . hsc($inlineTrHash) . '">'
+                . hsc($listCopy['translate']) . '</button>';
+        }
         echo '</div>';
         if (!$print && $state['mode'] === 'compact') {
             echo '</div></div></article>';
@@ -408,7 +447,10 @@ function elog_render_list($print = false, $all_pages = null) {
         if (!$print && $state['mode'] !== 'full') {
             echo '<details class="elog-record-body"><summary>Show entry</summary>';
         }
-        echo '<div class="elog-full-entry-body' . ($full ? ' copy' : '') . '">' . p_render('xhtml', p_get_instructions($data['content']), $info) . '</div>';
+        $bodyHtml = ($listTr !== null && is_string($listTr['html']))
+            ? $listTr['html']
+            : p_render('xhtml', p_get_instructions($data['content']), $info);
+        echo '<div class="elog-full-entry-body' . ($full ? ' copy' : '') . '"' . ($listTr !== null ? ' lang="' . hsc($listLang) . '"' : '') . '>' . $bodyHtml . '</div>';
         if ($print) {
             elog_render_attachments_inline($page['full_id']);
             elog_render_root_plots($page['full_id'], true);
@@ -444,6 +486,42 @@ function elog_render_list($print = false, $all_pages = null) {
         }
         echo '</nav>';
     }
+    if (!$print && $listTrHelper && $listCopy) {
+        $sectok = getSecurityToken();
+        $actionUrl = wl($ID, '', false, '&');
+        echo '<script>(function(){if(!window.fetch)return;var url=' . json_encode($actionUrl, JSON_UNESCAPED_UNICODE)
+            . ',sectok=' . json_encode($sectok, JSON_UNESCAPED_UNICODE)
+            . ',trLabel=' . json_encode($listCopy['label'], JSON_UNESCAPED_UNICODE)
+            . ',trWorking=' . json_encode($listCopy['translating'], JSON_UNESCAPED_UNICODE)
+            . ',trFail=' . json_encode($listCopy['auto_failed'], JSON_UNESCAPED_UNICODE) . ';'
+            . 'function sel(){return ":scope > p, :scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6, :scope > ul, :scope > ol, :scope > blockquote";}'
+            . 'function snap(el){return Array.from(el.querySelectorAll(sel())).map(function(n){return n.textContent;});}'
+            . 'function apply(el,html,prev,done){el.innerHTML=html;var bs=Array.from(el.querySelectorAll(sel())),last=-1;'
+            . 'bs.forEach(function(n,i){if(prev&&prev[i]!==undefined&&prev[i]!==n.textContent){n.classList.add("elog-tr-flash");last=i;}});'
+            . 'if(!done)bs.forEach(function(n,i){if(i>last&&prev&&prev[i]===n.textContent)n.classList.add("elog-tr-pending-block");});}'
+            . 'function randHex(){var a=new Uint8Array(16);(window.crypto||window.msCrypto).getRandomValues(a);return Array.from(a,function(b){return b.toString(16).padStart(2,"0");}).join("");}'
+            . 'window.elogSwitchLanguage=function(lang){var u=new URL(window.location.href);u.searchParams.set("elog_lang",lang);var targetUrl=u.toString();'
+            . 'fetch(targetUrl,{credentials:"same-origin"}).then(function(r){return r.text();}).then(function(html){'
+            . 'var doc=new DOMParser().parseFromString(html,"text/html");var next=doc.querySelector(".elog-records");var cur=document.querySelector(".elog-records");'
+            . 'if(next&&cur){cur.replaceWith(next);if(window.history&&window.history.replaceState)window.history.replaceState(null,"",targetUrl);}'
+            . 'else{window.location.assign(targetUrl);}}).catch(function(){window.location.assign(targetUrl);});};'
+            . 'document.addEventListener("click",function(e){var btn=e.target&&e.target.closest?e.target.closest(".elog-list-tr-btn"):null;'
+            . 'if(!btn||btn.disabled)return;var card=btn.closest(".elog-record");var body=card&&card.querySelector(".elog-full-entry-body");'
+            . 'var subj=card&&card.querySelector(".elog-list-subject");if(!card||!body)return;'
+            . 'var entry=btn.dataset.entry,lang=btn.dataset.lang,hash=btn.dataset.hash,rkey=randHex();'
+            . 'btn.disabled=true;btn.textContent=trWorking;'
+            . 'function step(idx){var prev=snap(body);var fd=new FormData();fd.append("id",entry);fd.append("elog_translate_action","translate");'
+            . 'fd.append("elog_ajax","1");fd.append("entry",entry);fd.append("language",lang);fd.append("source_hash",hash);'
+            . 'fd.append("request_key",rkey);fd.append("sectok",sectok);fd.append("chunk_index",String(idx));'
+            . 'fetch(url,{method:"POST",body:fd,credentials:"same-origin"}).then(function(r){return r.json().catch(function(){return {ok:false};});})'
+            . '.then(function(res){if(!res||!res.ok){btn.disabled=false;btn.textContent=(res&&res.message)||trFail;return;}'
+            . 'if(subj&&typeof res.title==="string"){subj.textContent=res.title;subj.setAttribute("lang",lang);}'
+            . 'if(typeof res.html==="string"){body.setAttribute("lang",lang);apply(body,res.html,prev,!!res.done);}'
+            . 'if(!res.done){if(res.total_chunks>1)btn.textContent=trWorking+" ("+res.chunk+"/"+res.total_chunks+")";step(idx+1);return;}'
+            . 'if(subj&&!card.querySelector(".elog-list-tr-badge")){var b=document.createElement("span");b.className="elog-list-tr-badge";b.textContent=trLabel;subj.insertAdjacentText("afterend"," ");subj.nextSibling.after(b);}'
+            . 'btn.remove();}).catch(function(){btn.disabled=false;btn.textContent=trFail;});}'
+            . 'step(0);});})();</script>';
+    }
 }
 
 
@@ -460,7 +538,7 @@ function elog_get_entry_data($id) {
 function elog_parse_entry_source($source) {
     $raw = str_replace(["\r\n", "\r"], "\n", $source);
     $data = ['type' => 'General', 'category' => 'General', 'tags' => '', 'author' => '',
-        'subject' => '', 'reply_to' => '', 'root_plots' => '', 'source_digest' => hash('sha256', $source)];
+        'subject' => '', 'leading_heading' => '', 'reply_to' => '', 'root_plots' => '', 'source_digest' => hash('sha256', $source)];
     $fields = ['type' => 'type', 'category' => 'category', 'tags' => 'tags', 'author' => 'author',
         'subject' => 'subject', 'replyto' => 'reply_to', 'rootplots' => 'root_plots'];
     $lines = explode("\n", $raw);
@@ -474,7 +552,8 @@ function elog_parse_entry_source($source) {
     $data['wikitext'] = implode("\n", array_slice($lines, $i));
     $data['content'] = $data['wikitext'];
     if (preg_match('/^\n*======[ \t]*(.*?)[ \t]*======\h*(?:\n\n?|$)/', $data['wikitext'], $heading)) {
-        if ($data['subject'] === '') $data['subject'] = trim($heading[1]);
+        $data['leading_heading'] = trim($heading[1]);
+        if ($data['subject'] === '') $data['subject'] = $data['leading_heading'];
         $data['content'] = substr($data['wikitext'], strlen($heading[0]));
     }
     return $data;

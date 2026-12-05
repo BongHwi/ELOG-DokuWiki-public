@@ -3,8 +3,39 @@
 if (!defined('DOKU_INC')) die();
 
 global $ACT;
+// Keep the display language in a small, server-validated cookie so that it
+// follows readers between entries without asking a translation service.
+$elogTranslationLanguages = ['original', 'ko', 'en', 'ja'];
+$elogRequestedLanguage = isset($_GET['elog_lang']) && is_string($_GET['elog_lang'])
+    ? $_GET['elog_lang']
+    : '';
+if (in_array($elogRequestedLanguage, $elogTranslationLanguages, true)) {
+    setcookie('elog_lang', $elogRequestedLanguage, [
+        'expires' => time() + 31536000,
+        'path' => DOKU_BASE,
+        'secure' => is_ssl(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+}
+$elogStoredLanguage = $_COOKIE['elog_lang'] ?? null;
+$elogChosenLanguage = in_array($elogRequestedLanguage, $elogTranslationLanguages, true)
+    ? $elogRequestedLanguage
+    : (in_array($elogStoredLanguage, $elogTranslationLanguages, true) ? $elogStoredLanguage : null);
+$GLOBALS['elogChosenLanguage'] = $elogChosenLanguage;
+$elogSelectedLanguage = $elogChosenLanguage ?? 'original';
 require_once __DIR__ . '/elog_functions.php';
 require_once __DIR__ . '/workspace_directory.php';
+require_once __DIR__ . '/translation_reader.php';
+$elogBrowserLanguage = elog_translation_browser_language($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '');
+$elogMastLanguage = $elogChosenLanguage ?? ($elogBrowserLanguage ?? 'original');
+$elogMastLocale = $elogMastLanguage !== 'original'
+    ? $elogMastLanguage
+    : ($elogBrowserLanguage ?? (elog_translation_browser_language($conf['lang'] ?? '') ?? 'en'));
+$elogMastCopy = elog_translation_reader_copy($elogMastLocale);
+$elogMastLangLabels = ['original' => $elogMastCopy['original'], 'ko' => '한국어', 'en' => 'English', 'ja' => '日本語'];
+$elogMastLangShort = ['original' => $elogMastCopy['original_short'] ?? $elogMastCopy['original'], 'ko' => '한국어', 'en' => 'English', 'ja' => '日本語'];
+$elogTranslationEnabled = !plugin_isdisabled('elogtranslate');
 elog_handle_actions();
 elog_handle_logbook_admin();
 elog_handle_delete_page();
@@ -53,9 +84,60 @@ if ($bookReadable) {
     }
 }
 $entrySubject = '';
+$entrySourceSubject = '';
+$entryTranslation = null;
+$entryTranslationNotice = '';
+$entryTranslationStatus = '';
+$entryTranslationHelper = null;
+$entryAutoTranslateLang = null;
+$canManageTranslation = false;
+$canRequestTranslation = false;
+$entryTranslationHash = '';
+$entryAdminProfiles = [];
 if ($isEntryView) {
     $entryData = elog_get_entry_data($ID);
-    $entrySubject = $entryData['subject'] ?: (p_get_metadata($ID, 'title') ?: noNS($ID));
+    $entrySourceSubject = $entryData['subject'] ?: (p_get_metadata($ID, 'title') ?: noNS($ID));
+    $entrySubject = $entrySourceSubject;
+    if (!plugin_isdisabled('elogtranslate')) {
+        $entryTranslationHelper = plugin_load('helper', 'elogtranslate');
+        if ($entryTranslationHelper) {
+            header('Vary: Accept-Language', false);
+            $canManageTranslation = $entryTranslationHelper->canManage($ID);
+            $canRequestTranslation = $entryTranslationHelper->canRequestTranslation($ID);
+            if ($canManageTranslation && !$isPrint) {
+                $entryAdminProfiles = $entryTranslationHelper->profiles($ID);
+                if ($entryAdminProfiles) $entryTranslationHash = $entryTranslationHelper->sourceHash($ID) ?? '';
+            }
+            $browserLanguage = elog_translation_browser_language($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '');
+            $effectiveLanguage = $elogChosenLanguage ?? ($browserLanguage ?? 'original');
+            $elogSelectedLanguage = $effectiveLanguage;
+            $entryTranslationLocale = $effectiveLanguage !== 'original'
+                ? $effectiveLanguage
+                : ($browserLanguage ?? (elog_translation_browser_language($conf['lang']) ?? 'en'));
+            $entryTranslationCopy = elog_translation_reader_copy($entryTranslationLocale);
+
+            if ($effectiveLanguage !== 'original') {
+                $translationResult = $entryTranslationHelper->read($ID, $effectiveLanguage);
+                $status = $translationResult['status'] ?? 'unavailable';
+                $entryTranslationStatus = $status;
+                if ($status === 'ready') {
+                    $entryTranslation = $translationResult;
+                    $entrySubject = $entryTranslation['title'];
+                } else {
+                    $sourceLang = $entryTranslationHelper->detectSourceLanguage($ID);
+                    if ($elogChosenLanguage !== null || ($sourceLang !== null && $sourceLang !== $effectiveLanguage)) {
+                        $entryTranslationNotice = $entryTranslationCopy[$status] ?? $entryTranslationCopy['unavailable'];
+                    }
+                    if (!$isPrint && $canRequestTranslation && in_array($status, ['missing', 'stale'], true)) {
+                        $entryTranslationHash = $entryTranslationHelper->sourceHash($ID) ?? '';
+                        if ($entryTranslationHash !== '' && $entryTranslationHelper->shouldAutoTranslate($ID, $effectiveLanguage)) {
+                            $entryAutoTranslateLang = $effectiveLanguage;
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 $entryFontSize = trim((string) tpl_getConf('fontsize_entry'));
 if (!preg_match('/^(?:[0-9]+(?:\.[0-9]+)?)(?:px|em|rem|%|pt)$/i', $entryFontSize)) $entryFontSize = '15px';
@@ -119,6 +201,25 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
         </nav>
         <nav class="workspace-site-nav" aria-label="Site navigation">
             <a href="<?php echo wl('help:start') ?>"<?php echo $isHelpNs ? ' aria-current="page"' : '' ?>>Help</a>
+            <?php if ($elogTranslationEnabled): ?>
+            <details class="workspace-menu workspace-lang-menu" data-lang-menu>
+                <summary aria-label="<?php echo hsc($elogMastCopy['language']) ?>" title="<?php echo hsc($elogMastCopy['language']) ?>">
+                    <svg class="lang-globe" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                    <span data-lang-label><?php echo hsc($elogMastLangShort[$elogMastLanguage] ?? $elogMastCopy['original_short']) ?></span>
+                    <span class="theme-caret" aria-hidden="true">▾</span>
+                </summary>
+                <div class="workspace-menu-panel" role="menu" aria-label="<?php echo hsc($elogMastCopy['language']) ?>">
+                    <span class="workspace-menu-heading"><?php echo hsc($elogMastCopy['language']) ?></span>
+                    <?php foreach ($elogMastLangLabels as $langKey => $langLabel): ?>
+                    <button type="button" role="menuitemradio" class="theme-option" data-lang-option="<?php echo hsc($langKey) ?>" data-lang-short="<?php echo hsc($elogMastLangShort[$langKey] ?? $langLabel) ?>" aria-checked="<?php echo $elogMastLanguage === $langKey ? 'true' : 'false' ?>">
+                        <span class="theme-option-name"><?php echo hsc($langLabel) ?></span>
+                        <span class="theme-option-check" aria-hidden="true">✓</span>
+                    </button>
+                    <?php endforeach; ?>
+                </div>
+            </details>
+            <?php endif; ?>
+            <?php if (empty($INFO['userinfo'])): ?>
             <details class="workspace-menu workspace-theme-menu" data-theme-menu>
                 <summary aria-label="Theme">
                     <span class="theme-swatch theme-swatch-<?php echo hsc($activeTheme) ?>" data-theme-current-swatch aria-hidden="true"></span>
@@ -135,12 +236,23 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
                     <?php endforeach; ?>
                 </div>
             </details>
+            <?php endif; ?>
         </nav>
         <div class="workspace-account">
             <?php if (empty($INFO['userinfo'])): ?><a href="<?php echo wl($ID, 'do=login') ?>">Login</a><?php else: ?>
-            <details class="workspace-menu workspace-user-menu"><summary aria-label="User menu"><?php echo hsc($INFO['userinfo']['name']) ?></summary><div class="workspace-menu-panel">
+            <details class="workspace-menu workspace-user-menu" data-theme-menu><summary aria-label="User menu"><?php echo hsc($INFO['userinfo']['name']) ?></summary><div class="workspace-menu-panel">
                 <a href="<?php echo wl($ID, 'do=profile') ?>">Profile</a>
                 <?php if (!empty($INFO['isadmin'])): ?><a href="<?php echo wl($ID, 'do=index') ?>">Index</a><a href="<?php echo wl($ID, 'do=admin') ?>">Configure</a><?php endif; ?>
+                <div class="workspace-menu-section" role="group" aria-label="Select theme">
+                    <span class="workspace-menu-heading">Theme</span>
+                    <?php foreach ($elogThemes as $themeKey => $themeName): ?>
+                    <button type="button" role="menuitemradio" class="theme-option" data-theme-option="<?php echo hsc($themeKey) ?>" aria-checked="<?php echo $activeTheme === $themeKey ? 'true' : 'false' ?>">
+                        <span class="theme-swatch theme-swatch-<?php echo hsc($themeKey) ?>" aria-hidden="true"></span>
+                        <span class="theme-option-name"><?php echo hsc($themeName) ?></span>
+                        <span class="theme-option-check" aria-hidden="true">✓</span>
+                    </button>
+                    <?php endforeach; ?>
+                </div>
                 <a href="<?php echo wl($ID, 'do=logout&sectok='.getSecurityToken()) ?>">Logout</a>
             </div></details><?php endif; ?>
         </div>
@@ -173,7 +285,7 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
 <?php endif; ?>
 <?php endif; ?>
 <div class="workspace-viewport"><div class="workspace-layout<?php echo $fixedWidth && !$isPrint && !$isHomePage ? ' desktop-width' : '' ?>"><main class="workspace-wrap workspace-main<?php echo $fixedWidth && !$isPrint && !$isHomePage ? ' desktop-width' : '' ?>" id="main">
-    <?php if ($isPrint): ?><div class="workspace-print-bar"><span>Print preview</span><button type="button" onclick="window.print()">Print</button></div><?php if ($isEntryView): ?><h1><?php echo hsc($entrySubject) ?></h1><?php endif; ?><?php endif; ?>
+    <?php if ($isPrint): ?><div class="workspace-print-bar"><span>Print preview</span><button type="button" onclick="window.print()">Print</button></div><?php if ($isEntryView): ?><h1<?php if ($entryTranslation !== null) echo ' lang="' . hsc($elogSelectedLanguage) . '"' ?>><?php echo hsc($entrySubject) ?></h1><?php endif; ?><?php endif; ?>
     <?php tpl_flush(); if (!$isPrint) tpl_includeFile('pageheader.html'); ?>
     <div class="page-content<?php echo $isHomePage ? ' page-content-home' : ($isLogEntry ? ' page-content-entry' : '') ?>">
     <?php
@@ -318,6 +430,48 @@ if (!$isPrint && !empty($INFO['isadmin']) && $ACT === 'show' && empty($REV) && e
     document.addEventListener('keydown', function (ev) {
         if (ev.key === 'Escape' && menu.hasAttribute('open')) {
             menu.removeAttribute('open');
+        }
+    });
+}());
+(function () {
+    var langMenu = document.querySelector('[data-lang-menu]');
+    if (!langMenu) return;
+    var langLabel = langMenu.querySelector('[data-lang-label]');
+    var langOptions = langMenu.querySelectorAll('[data-lang-option]');
+    function syncLangMenu(key) {
+        langOptions.forEach(function (btn) {
+            var active = btn.getAttribute('data-lang-option') === key;
+            btn.setAttribute('aria-checked', String(active));
+            if (active && langLabel) {
+                var shortLabel = btn.getAttribute('data-lang-short');
+                var nameEl = btn.querySelector('.theme-option-name');
+                langLabel.textContent = shortLabel || (nameEl ? nameEl.textContent : key);
+            }
+        });
+    }
+    window.elogSyncLangMenu = syncLangMenu;
+    langOptions.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var key = btn.getAttribute('data-lang-option');
+            syncLangMenu(key);
+            langMenu.removeAttribute('open');
+            if (typeof window.elogSwitchLanguage === 'function') {
+                window.elogSwitchLanguage(key);
+                return;
+            }
+            var u = new URL(window.location.href);
+            u.searchParams.set('elog_lang', key);
+            window.location.assign(u.toString());
+        });
+    });
+    document.addEventListener('click', function (ev) {
+        if (langMenu.hasAttribute('open') && !langMenu.contains(ev.target)) {
+            langMenu.removeAttribute('open');
+        }
+    });
+    document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && langMenu.hasAttribute('open')) {
+            langMenu.removeAttribute('open');
         }
     });
 }());

@@ -88,6 +88,17 @@ First restore a recent backup to an isolated clone and test the proposed image, 
 
 After the clone passes and a current consistent backup is available, schedule the site-specific upgrade. Rebuild with `./start.sh --build` using the reviewed revision. The `data/` directory and `elog-conf` volume persist across rebuilds; existing configuration volumes do not automatically receive new defaults. Merge required configuration deliberately and recheck access and workflows.
 
+### Enable ELOG Translation
+
+Administrators can configure OpenAI-compatible LLM endpoints (local or external) and optional Google Cloud Translation fallback profiles directly in **Admin → ELOG Translation → Overview & Services** without editing server files. An optional `conf/elogtranslate.php` file (see [conf/elogtranslate.php.dist](../conf/elogtranslate.php.dist)) can still be used to seed static profiles from environment variables or to enforce a server-side `_allowed_endpoints` URL allowlist.
+
+Keep the following defaults and privacy controls in mind before enabling external services:
+- **Endpoint registration**: By default, administrators may enter any valid `http(s)` OpenAI-compatible base URL in the web UI. To restrict UI-registered URLs, set `_allowed_endpoints` in `conf/elogtranslate.php`.
+- **Logbook scope**: Leaving a profile's allowed logbooks unchecked applies that profile to **all logbooks, including private ones**. For a local-only or confidential logbook, explicitly select only public/allowed logbooks on both external Primary and Fallback profiles so confidential entries are never sent externally.
+- **On-demand & automatic translation**: By default, signed-in users with `AUTH_READ` can trigger translations on readable entries, and opening an untranslated entry in another language starts progressive chunked translation automatically using the explicit **Primary** profile (falling back to **Fallback** if Primary fails). Profiles marked **Manual only** are never used automatically. Administrators can pause user translation, turn off auto-translation, or adjust per-user/global rate limits in **Overview & Services → Access control & rate limits**.
+
+Stored translations, usage records, and UI-registered API keys live in `data/meta/elogtranslate.sqlite3` (restricted to mode `0600` when keys are stored). Protect the data directory and backups as credentials. Use **Activity & Usage** to inspect failures, per-user volume, estimated monthly USD cost, and CSV exports.
+
 ### Plugin inventory and content review
 
 The image installs the ten pinned plugins in `plugins.conf`. The shipped demo uses DokuWiki formatting and ELOG metadata, including a ROOT plot reference. The ELOG template supplies its own list, entry, attachment and ROOT views; it exposes PDF export through `dw2pdf`. The distribution enables `captcha` for registration and disables `commonmark` in its reference configuration. These observations describe the shipped demo and defaults, not every installed wiki or configuration.

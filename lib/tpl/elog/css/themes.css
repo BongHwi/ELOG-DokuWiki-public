@@ -190,7 +190,8 @@ body.elog-workspace {
 /* ==========================================================================
    TOP-RIGHT THEME DROPDOWN MENU
    ========================================================================== */
-.elog-workspace .workspace-theme-menu > summary {
+.elog-workspace .workspace-theme-menu > summary,
+.elog-workspace .workspace-lang-menu > summary {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -204,21 +205,39 @@ body.elog-workspace {
     line-height: 1.4;
     white-space: nowrap;
 }
-.elog-workspace .workspace-theme-menu > summary:hover {
+.elog-workspace .workspace-theme-menu > summary:hover,
+.elog-workspace .workspace-lang-menu > summary:hover {
     border-color: var(--elog-mast-active);
 }
-.elog-workspace .workspace-theme-menu .theme-caret {
+.elog-workspace .workspace-theme-menu .theme-caret,
+.elog-workspace .workspace-lang-menu .theme-caret {
     font-size: 11px;
     opacity: 0.7;
 }
-.elog-workspace .workspace-theme-menu .workspace-menu-panel {
-    min-width: 196px;
+.elog-workspace .workspace-theme-menu .workspace-menu-panel,
+.elog-workspace .workspace-lang-menu .workspace-menu-panel {
+    min-width: 168px;
     padding: 6px;
     background: var(--elog-paper);
     border: 1px solid var(--elog-line);
     border-radius: 8px;
 }
-.elog-workspace .workspace-theme-menu .theme-option {
+.elog-workspace .workspace-menu-section {
+    margin: 6px 0;
+    padding: 6px 0;
+    border-top: 1px solid var(--elog-line);
+    border-bottom: 1px solid var(--elog-line);
+}
+.elog-workspace .workspace-menu-heading {
+    display: block;
+    padding: 2px 10px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--elog-muted);
+}
+.elog-workspace .workspace-menu .theme-option {
     display: flex;
     align-items: center;
     gap: 9px;
@@ -233,22 +252,22 @@ body.elog-workspace {
     text-align: left;
     cursor: pointer;
 }
-.elog-workspace .workspace-theme-menu .theme-option:hover {
+.elog-workspace .workspace-menu .theme-option:hover {
     background: var(--elog-subtle);
     color: var(--elog-ink);
 }
-.elog-workspace .workspace-theme-menu .theme-option[aria-checked="true"] {
+.elog-workspace .workspace-menu .theme-option[aria-checked="true"] {
     background: var(--elog-subtle);
     color: var(--elog-ink);
     font-weight: 600;
 }
-.elog-workspace .workspace-theme-menu .theme-option-check {
+.elog-workspace .workspace-menu .theme-option-check {
     margin-left: auto;
     color: var(--elog-link);
     font-weight: 700;
     opacity: 0;
 }
-.elog-workspace .workspace-theme-menu .theme-option[aria-checked="true"] .theme-option-check {
+.elog-workspace .workspace-menu .theme-option[aria-checked="true"] .theme-option-check {
     opacity: 1;
 }
 .elog-workspace .theme-swatch {

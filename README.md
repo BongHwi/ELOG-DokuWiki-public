@@ -17,6 +17,7 @@ A DokuWiki-based electronic logbook system for physics experiment shift logging.
 - **XML-RPC Automation** — Post entries programmatically from scripts or CI pipelines
 - **User Registration** — Self-registration with admin approval workflow (pending group)
 - **Docker Deployment** — Single-command setup with Docker Compose
+- **Multilingual Translation** — On-demand and progressive chunked translation (Korean, English, Japanese) via OpenAI-compatible local/cloud LLMs with optional fallback, masthead language switcher, rate limits, and idle-time batch pre-translation (`elogtranslate`)
 - **Responsive UI** — Bootstrap 5.3.3 layout, works on desktop and mobile
 
 ## Quick Start (Docker)
@@ -76,6 +77,7 @@ ELOG-DokuWiki/
 │   ├── main.php
 │   └── css/
 ├── lib/plugins/elogguard/  # Append-only rule for non-administrators
+├── lib/plugins/elogtranslate/ # Multilingual LLM/fallback translation & usage tracking
 ├── bin/                    # XML-RPC automation scripts
 │   ├── elog_post.sh
 │   └── elog_xmlrpc_helpers.sh
